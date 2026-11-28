@@ -208,7 +208,7 @@ export component MainWindow inherits Window {
     // 4 Primary Nested Settings Categories
     in property <[SettingItem]> settings_list: [
         { id: "dock_nav", label: "Dock & Navigation", value: "Focus Style · Layout · Icon Pack" },
-        { id: "wallpaper_type", label: "Wallpaper, Icons & Typography", value: "15 Landscapes · Icons · 3 Fonts" },
+        { id: "wallpaper_type", label: "Wallpaper, Icons & Typography", value: "20 Landscapes · Icons · 3 Fonts" },
         { id: "visual_effects", label: "Accessibility & Display", value: "Dark Mode · Contrast · Reduce Motion" },
         { id: "system_inputs", label: "System & Inputs", value: "HDMI Sources · Apps · TV Settings" }
     ];
@@ -237,7 +237,7 @@ export component MainWindow inherits Window {
     callback settings_back_clicked();
     callback art_mode_clicked();
 
-    // 1. DYNAMIC PHOTOGRAPHIC WALLPAPER (All 15 Curated Artworks)
+    // 1. DYNAMIC PHOTOGRAPHIC WALLPAPER (All 20 Curated Artworks)
     Image {
         width: 100%;
         height: 100%;
@@ -255,7 +255,12 @@ export component MainWindow inherits Window {
                 (root.wallpaper_idx == 11) ? @image-url("assets/wallpapers/sydney.jpg") :
                 (root.wallpaper_idx == 12) ? @image-url("assets/wallpapers/amber.jpg") :
                 (root.wallpaper_idx == 13) ? @image-url("assets/wallpapers/mint.jpg") :
-                @image-url("assets/wallpapers/alpine.jpg");
+                (root.wallpaper_idx == 14) ? @image-url("assets/wallpapers/alpine.jpg") :
+                (root.wallpaper_idx == 15) ? @image-url("assets/wallpapers/pinefog.jpg") :
+                (root.wallpaper_idx == 16) ? @image-url("assets/wallpapers/rainforest.jpg") :
+                (root.wallpaper_idx == 17) ? @image-url("assets/wallpapers/lakemist.jpg") :
+                (root.wallpaper_idx == 18) ? @image-url("assets/wallpapers/autumnfog.jpg") :
+                @image-url("assets/wallpapers/nordicdusk.jpg");
         image-fit: cover;
     }
 
@@ -1479,7 +1484,12 @@ export component MainWindow inherits Window {
                                 (root.wallpaper_idx == 11) ? @image-url("assets/wallpapers/sydney.jpg") :
                                 (root.wallpaper_idx == 12) ? @image-url("assets/wallpapers/amber.jpg") :
                                 (root.wallpaper_idx == 13) ? @image-url("assets/wallpapers/mint.jpg") :
-                                @image-url("assets/wallpapers/alpine.jpg");
+                                (root.wallpaper_idx == 14) ? @image-url("assets/wallpapers/alpine.jpg") :
+                                (root.wallpaper_idx == 15) ? @image-url("assets/wallpapers/pinefog.jpg") :
+                                (root.wallpaper_idx == 16) ? @image-url("assets/wallpapers/rainforest.jpg") :
+                                (root.wallpaper_idx == 17) ? @image-url("assets/wallpapers/lakemist.jpg") :
+                                (root.wallpaper_idx == 18) ? @image-url("assets/wallpapers/autumnfog.jpg") :
+                                @image-url("assets/wallpapers/nordicdusk.jpg");
                     }
 
                     // Mini Clock & Compact HDMI Pill (tvOS 26)

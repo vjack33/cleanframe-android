@@ -14,7 +14,7 @@ pub struct WallpaperMeta {
     pub desc: &'static str,
 }
 
-pub const WALLPAPERS: [WallpaperMeta; 15] = [
+pub const WALLPAPERS: [WallpaperMeta; 20] = [
     WallpaperMeta { id: "misty", name: "Misty coast", credit: "Ganapathy Kumar · Unsplash", desc: "Pacific coastal mountain ocean shore" },
     WallpaperMeta { id: "cove", name: "Quiet cove", credit: "Joshua Wordel · Unsplash", desc: "Serene ocean cove with gentle surf" },
     WallpaperMeta { id: "forest", name: "Forest mist", credit: "Dejan Zakic · Unsplash", desc: "Deep redwood forest canopy under morning fog" },
@@ -30,9 +30,14 @@ pub const WALLPAPERS: [WallpaperMeta; 15] = [
     WallpaperMeta { id: "amber", name: "Amber hills", credit: "Chris Barbalis · Unsplash", desc: "Warm amber sunset lighting across hills" },
     WallpaperMeta { id: "mint", name: "Mint wave", credit: "MagicPattern · Unsplash", desc: "Crashing turquoise ocean wave crest" },
     WallpaperMeta { id: "alpine", name: "Alpine glow", credit: "Cristina Gottardi · Unsplash", desc: "Alpenglow mountain peaks at sunrise" },
+    WallpaperMeta { id: "pinefog", name: "Nordic pine fog", credit: "CleanFrame Curated", desc: "Soft blue-slate mist drifting through Nordic pines" },
+    WallpaperMeta { id: "rainforest", name: "Emerald mist", credit: "CleanFrame Curated", desc: "Lush emerald rainforest canopy in morning fog" },
+    WallpaperMeta { id: "lakemist", name: "Still lake mist", credit: "CleanFrame Curated", desc: "Calm mirror mountain lake veiled in twilight fog" },
+    WallpaperMeta { id: "autumnfog", name: "Amber forest mist", credit: "CleanFrame Curated", desc: "Warm autumn forest hills in soft evening mist" },
+    WallpaperMeta { id: "nordicdusk", name: "Blue hour mist", credit: "CleanFrame Curated", desc: "Deep indigo twilight mist over forested ridges" },
 ];
 
-const WALLPAPER_FULL: [&[u8]; 15] = [
+const WALLPAPER_FULL: [&[u8]; 20] = [
     include_bytes!("../ui/assets/wallpapers/misty.jpg"),
     include_bytes!("../ui/assets/wallpapers/cove.jpg"),
     include_bytes!("../ui/assets/wallpapers/forest.jpg"),
@@ -48,6 +53,11 @@ const WALLPAPER_FULL: [&[u8]; 15] = [
     include_bytes!("../ui/assets/wallpapers/amber.jpg"),
     include_bytes!("../ui/assets/wallpapers/mint.jpg"),
     include_bytes!("../ui/assets/wallpapers/alpine.jpg"),
+    include_bytes!("../ui/assets/wallpapers/pinefog.jpg"),
+    include_bytes!("../ui/assets/wallpapers/rainforest.jpg"),
+    include_bytes!("../ui/assets/wallpapers/lakemist.jpg"),
+    include_bytes!("../ui/assets/wallpapers/autumnfog.jpg"),
+    include_bytes!("../ui/assets/wallpapers/nordicdusk.jpg"),
 ];
 
 /// Dynamic on-the-fly blur for ANY custom wallpaper file from disk, gallery, or USB.
@@ -170,7 +180,22 @@ pub struct AppState {
     pub focus_lens_cache: std::cell::RefCell<Option<(slint::Image, slint::Image, slint::Image)>>,
 }
 
+fn save_art_wallpaper_for_dream(app: &slint::android::AndroidApp, idx: usize) {
+    let idx = idx.min(WALLPAPER_FULL.len().saturating_sub(1));
+    if let Some(dir) = app.internal_data_path() {
+        let _ = std::fs::create_dir_all(&dir);
+        let img_path = dir.join("art_wallpaper.jpg");
+        let _ = std::fs::write(img_path, WALLPAPER_FULL[idx]);
+        if idx < WALLPAPERS.len() {
+            let meta_path = dir.join("art_meta.txt");
+            let meta = format!("{}\n{}\n", WALLPAPERS[idx].name, WALLPAPERS[idx].credit);
+            let _ = std::fs::write(meta_path, meta);
+        }
+    }
+}
+
 impl AppState {
+
     pub fn get_frost_images(&self, _idx: usize) -> (slint::Image, slint::Image) {
         (slint::Image::default(), slint::Image::default())
     }
@@ -1560,7 +1585,7 @@ fn android_main(app: slint::android::AndroidApp) {
         settings_open: false,
         settings_detail: false,
         current_group: "dock_nav",
-        wallpaper_idx: 6, // Bridge at dusk
+        wallpaper_idx: 2, // Forest mist (1080p-friendly, no fine-line aliasing)
         refraction: 1.00, // DEFAULT: 1.00 (liquid-rust demo exact default)
         appearance_preset: "Clear", // DEFAULT: Clear (Apple kit Clear glass)
         transparency: 0.00, // DEFAULT: 0.00 Clear
@@ -1605,7 +1630,8 @@ fn android_main(app: slint::android::AndroidApp) {
     main_window.set_clock_text("3:37".into());
     main_window.set_focused_caption("Prime Video".into());
     main_window.set_selected_app(3);
-    main_window.set_wallpaper_idx(6);
+    main_window.set_wallpaper_idx(2);
+    save_art_wallpaper_for_dream(&app, 2);
     let (clean_frost, dock_frost) = state.borrow().get_frost_images(6);
     main_window.set_dynamic_frost_image(clean_frost);
     main_window.set_dock_frost_image(dock_frost);
@@ -1788,11 +1814,13 @@ fn android_main(app: slint::android::AndroidApp) {
     {
         let window_weak = main_window.as_weak();
         let state_clone = state.clone();
+        let app_ref = app_handle.clone();
         main_window.on_key_left(move || {
             let mut s = state_clone.borrow_mut();
             if s.art_mode {
                 s.wallpaper_idx = (s.wallpaper_idx + WALLPAPERS.len() - 1) % WALLPAPERS.len();
                 s.art_saved_notice = false;
+                save_art_wallpaper_for_dream(&app_ref, s.wallpaper_idx);
             } else if s.all_apps_open {
                 if !s.all_apps_action_open && s.selected_all_app > 0 && s.selected_all_app % 4 > 0 {
                     s.selected_all_app -= 1;
@@ -1839,12 +1867,14 @@ fn android_main(app: slint::android::AndroidApp) {
     {
         let window_weak = main_window.as_weak();
         let state_clone = state.clone();
+        let app_ref = app_handle.clone();
         main_window.on_key_right(move || {
             let mut s = state_clone.borrow_mut();
             let total_all_apps = window_weak.upgrade().map(|w| w.get_all_apps_list().row_count()).unwrap_or(16);
             if s.art_mode {
                 s.wallpaper_idx = (s.wallpaper_idx + 1) % WALLPAPERS.len();
                 s.art_saved_notice = false;
+                save_art_wallpaper_for_dream(&app_ref, s.wallpaper_idx);
             } else if s.all_apps_open {
                 if !s.all_apps_action_open && s.selected_all_app + 1 < total_all_apps && s.selected_all_app % 4 < 3 {
                     s.selected_all_app += 1;
@@ -2554,6 +2584,7 @@ fn handle_detail_ok(win: &MainWindow, s: &mut AppState, app: &slint::android::An
             if s.selected_detail_option >= 0 && (s.selected_detail_option as usize) < WALLPAPERS.len() {
                 s.wallpaper_idx = s.selected_detail_option as usize;
                 s.dock_frost_cache.borrow_mut().take();
+                save_art_wallpaper_for_dream(app, s.wallpaper_idx);
             }
         }
         "inputs" => {

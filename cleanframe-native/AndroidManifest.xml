@@ -39,6 +39,7 @@
             android:launchMode="singleTask"
             android:screenOrientation="landscape"
             android:resizeableActivity="true"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustNothing"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard">
 
             <meta-data
@@ -57,5 +58,16 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name="com.cleanframe.tv.CleanFrameDreamService"
+            android:exported="true"
+            android:label="CleanFrame Art Mode"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

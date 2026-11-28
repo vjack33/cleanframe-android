@@ -45,11 +45,26 @@ DEX_FILE=$(find "$DIR/cleanframe-native/target" -name "classes.dex" | head -n 1)
 if [ -n "$DEX_FILE" ] && [ -f "$DEX_FILE" ]; then
     echo "--> Found Slint helper classes.dex: $DEX_FILE"
     cp "$DEX_FILE" "$WORK_DIR/apk_root/classes.dex"
-    cd "$WORK_DIR/apk_root"
-    zip -0 -ur "$WORK_DIR/app-unaligned.apk" lib/ classes.dex
+fi
+
+DREAM_JAVA="$DIR/cleanframe-native/java/com/cleanframe/tv/CleanFrameDreamService.java"
+if [ -f "$DREAM_JAVA" ]; then
+    echo "--> Compiling CleanFrameDreamService.java..."
+    mkdir -p "$WORK_DIR/java_classes" "$WORK_DIR/dream_dex"
+    "$JAVA_HOME/bin/javac" --release 11 -cp "$ANDROID_JAR" -d "$WORK_DIR/java_classes" "$DREAM_JAVA"
+    "$BUILD_TOOLS/d8" --lib "$ANDROID_JAR" --output "$WORK_DIR/dream_dex" "$WORK_DIR/java_classes/com/cleanframe/tv/CleanFrameDreamService.class"
+    if [ -f "$WORK_DIR/apk_root/classes.dex" ]; then
+        cp "$WORK_DIR/dream_dex/classes.dex" "$WORK_DIR/apk_root/classes2.dex"
+    else
+        cp "$WORK_DIR/dream_dex/classes.dex" "$WORK_DIR/apk_root/classes.dex"
+    fi
+fi
+
+cd "$WORK_DIR/apk_root"
+if ls classes*.dex 1> /dev/null 2>&1; then
+    zip -0 -ur "$WORK_DIR/app-unaligned.apk" lib/ classes*.dex
 else
     echo "--> Warning: No classes.dex found, packaging lib/ only"
-    cd "$WORK_DIR/apk_root"
     zip -0 -ur "$WORK_DIR/app-unaligned.apk" lib/
 fi
 
