@@ -386,6 +386,58 @@ fn save_art_wallpaper_for_dream(app: &slint::android::AndroidApp, idx: usize) {
 }
 
 #[cfg(target_os = "android")]
+#[cfg(target_os = "android")]
+fn disable_soft_keyboard(app: &slint::android::AndroidApp) {
+    unsafe {
+        let vm_ptr = app.vm_as_ptr() as *mut jni::sys::JavaVM;
+        if vm_ptr.is_null() { return; }
+        let vm = match jni::JavaVM::from_raw(vm_ptr) {
+            Ok(v) => v,
+            Err(_) => return,
+        };
+        let mut env = match vm.attach_current_thread() {
+            Ok(e) => e,
+            Err(_) => return,
+        };
+        let activity = jni::objects::JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject);
+        let loader = match env.call_method(&activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[]) {
+            Ok(v) => match v.l() {
+                Ok(o) => o,
+                Err(_) => return,
+            },
+            Err(_) => {
+                let _ = env.exception_clear();
+                return;
+            }
+        };
+        let Ok(cls_name) = env.new_string("com.cleanframe.tv.ImeBlocker") else { return; };
+        let cls_obj = match env.call_method(
+            &loader,
+            "loadClass",
+            "(Ljava/lang/String;)Ljava/lang/Class;",
+            &[jni::objects::JValue::Object(&cls_name)],
+        ) {
+            Ok(v) => match v.l() {
+                Ok(o) => o,
+                Err(_) => return,
+            },
+            Err(_) => {
+                let _ = env.exception_clear();
+                return;
+            }
+        };
+        let blocker_cls: jni::objects::JClass = cls_obj.into();
+        if env.call_static_method(
+            blocker_cls,
+            "block",
+            "(Landroid/app/Activity;)V",
+            &[jni::objects::JValue::Object(&activity)],
+        ).is_err() {
+            let _ = env.exception_clear();
+        }
+    }
+}
+
 fn trigger_wallpaper_fetch(app: &slint::android::AndroidApp, source: &str, idx: i32, category: &str) {
     unsafe {
         let vm_ptr = app.vm_as_ptr() as *mut jni::sys::JavaVM;
@@ -1815,9 +1867,11 @@ fn android_main(app: slint::android::AndroidApp) {
 
     let display_info = display4k::configure_4k_display(&app);
 
+    disable_soft_keyboard(&app);
     slint::android::init(app.clone()).expect("Failed to initialize Slint on Android");
 
     let main_window = MainWindow::new().expect("Failed to create MainWindow");
+    disable_soft_keyboard(&app);
     display4k::enforce_4k_surface(&app, main_window.window(), &display_info);
     let installed_icon_packs = query_installed_icon_packs(&app);
 
