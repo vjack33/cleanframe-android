@@ -47,12 +47,12 @@ if [ -n "$DEX_FILE" ] && [ -f "$DEX_FILE" ]; then
     cp "$DEX_FILE" "$WORK_DIR/apk_root/classes.dex"
 fi
 
-DREAM_JAVA="$DIR/cleanframe-native/java/com/cleanframe/tv/CleanFrameDreamService.java"
-if [ -f "$DREAM_JAVA" ]; then
-    echo "--> Compiling CleanFrameDreamService.java..."
+JAVA_SRC_DIR="$DIR/cleanframe-native/java/com/cleanframe/tv"
+if ls "$JAVA_SRC_DIR"/*.java 1> /dev/null 2>&1; then
+    echo "--> Compiling CleanFrame Java helpers..."
     mkdir -p "$WORK_DIR/java_classes" "$WORK_DIR/dream_dex"
-    "$JAVA_HOME/bin/javac" --release 11 -cp "$ANDROID_JAR" -d "$WORK_DIR/java_classes" "$DREAM_JAVA"
-    "$BUILD_TOOLS/d8" --lib "$ANDROID_JAR" --output "$WORK_DIR/dream_dex" "$WORK_DIR/java_classes/com/cleanframe/tv/CleanFrameDreamService.class"
+    "$JAVA_HOME/bin/javac" --release 11 -cp "$ANDROID_JAR" -d "$WORK_DIR/java_classes" "$JAVA_SRC_DIR"/*.java
+    "$BUILD_TOOLS/d8" --lib "$ANDROID_JAR" --output "$WORK_DIR/dream_dex" "$WORK_DIR/java_classes/com/cleanframe/tv/"*.class
     if [ -f "$WORK_DIR/apk_root/classes.dex" ]; then
         cp "$WORK_DIR/dream_dex/classes.dex" "$WORK_DIR/apk_root/classes2.dex"
     else

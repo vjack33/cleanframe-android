@@ -111,6 +111,8 @@ export component MainWindow inherits Window {
     in-out property <int> selected_all_app: 0;
     in-out property <bool> all_apps_action_open: false;
     in-out property <int> selected_all_app_action: 0; // 0: Launch, 1: Toggle Dock
+    in property <bool> use_live_wallpaper: false;
+    in property <image> live_wallpaper_image;
 
     // HDMI Inputs Shelf
     in property <[HdmiItem]> inputs: [
@@ -208,7 +210,7 @@ export component MainWindow inherits Window {
     // 4 Primary Nested Settings Categories
     in property <[SettingItem]> settings_list: [
         { id: "dock_nav", label: "Dock & Navigation", value: "Focus Style · Layout · Icon Pack" },
-        { id: "wallpaper_type", label: "Wallpaper, Icons & Typography", value: "20 Landscapes · Icons · 3 Fonts" },
+        { id: "wallpaper_type", label: "Wallpaper, Icons & Typography", value: "20 Landscapes · Bing & Unsplash · 3 Fonts" },
         { id: "visual_effects", label: "Accessibility & Display", value: "Dark Mode · Contrast · Reduce Motion" },
         { id: "system_inputs", label: "System & Inputs", value: "HDMI Sources · Apps · TV Settings" }
     ];
@@ -241,7 +243,8 @@ export component MainWindow inherits Window {
     Image {
         width: 100%;
         height: 100%;
-        source: (root.wallpaper_idx == 0) ? @image-url("assets/wallpapers/misty.jpg") :
+        source: root.use_live_wallpaper ? root.live_wallpaper_image :
+                (root.wallpaper_idx == 0) ? @image-url("assets/wallpapers/misty.jpg") :
                 (root.wallpaper_idx == 1) ? @image-url("assets/wallpapers/cove.jpg") :
                 (root.wallpaper_idx == 2) ? @image-url("assets/wallpapers/forest.jpg") :
                 (root.wallpaper_idx == 3) ? @image-url("assets/wallpapers/valley.jpg") :
@@ -1470,7 +1473,8 @@ export component MainWindow inherits Window {
                         width: 100%;
                         height: 100%;
                         image-fit: cover;
-                        source: (root.wallpaper_idx == 0) ? @image-url("assets/wallpapers/misty.jpg") :
+                        source: root.use_live_wallpaper ? root.live_wallpaper_image :
+                (root.wallpaper_idx == 0) ? @image-url("assets/wallpapers/misty.jpg") :
                                 (root.wallpaper_idx == 1) ? @image-url("assets/wallpapers/cove.jpg") :
                                 (root.wallpaper_idx == 2) ? @image-url("assets/wallpapers/forest.jpg") :
                                 (root.wallpaper_idx == 3) ? @image-url("assets/wallpapers/valley.jpg") :

@@ -175,6 +175,13 @@ pub struct AppState {
     pub selected_all_app_action: usize,
     pub dock_indices: Vec<usize>,
     pub detail_back_text: &'static str,
+    pub wallpaper_source: &'static str,
+    pub auto_wallpaper: bool,
+    pub live_fetch_seq: i32,
+    pub last_live_timestamp: String,
+    pub live_wallpaper_image: slint::Image,
+    pub live_title: String,
+    pub live_credit: String,
     pub base_blur_cache: std::cell::RefCell<std::collections::HashMap<(usize, usize), (Vec<u8>, slint::Image)>>,
     pub dock_frost_cache: std::cell::RefCell<Option<(usize, usize, u32, slint::Image, slint::Image)>>,
     pub focus_lens_cache: std::cell::RefCell<Option<(slint::Image, slint::Image, slint::Image)>>,
@@ -190,6 +197,63 @@ fn save_art_wallpaper_for_dream(app: &slint::android::AndroidApp, idx: usize) {
             let meta_path = dir.join("art_meta.txt");
             let meta = format!("{}\n{}\n", WALLPAPERS[idx].name, WALLPAPERS[idx].credit);
             let _ = std::fs::write(meta_path, meta);
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+fn trigger_wallpaper_fetch(app: &slint::android::AndroidApp, source: &str, idx: i32) {
+    unsafe {
+        let vm_ptr = app.vm_as_ptr() as *mut jni::sys::JavaVM;
+        if vm_ptr.is_null() { return; }
+        let vm = match jni::JavaVM::from_raw(vm_ptr) {
+            Ok(v) => v,
+            Err(_) => return,
+        };
+        let mut env = match vm.attach_current_thread() {
+            Ok(e) => e,
+            Err(_) => return,
+        };
+        let activity = jni::objects::JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject);
+        let loader = match env.call_method(&activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[]) {
+            Ok(v) => match v.l() {
+                Ok(o) => o,
+                Err(_) => return,
+            },
+            Err(_) => {
+                let _ = env.exception_clear();
+                return;
+            }
+        };
+        let Ok(cls_name) = env.new_string("com.cleanframe.tv.WallpaperFetcher") else { return; };
+        let cls_obj = match env.call_method(
+            &loader,
+            "loadClass",
+            "(Ljava/lang/String;)Ljava/lang/Class;",
+            &[jni::objects::JValue::Object(&cls_name)],
+        ) {
+            Ok(v) => match v.l() {
+                Ok(o) => o,
+                Err(_) => return,
+            },
+            Err(_) => {
+                let _ = env.exception_clear();
+                return;
+            }
+        };
+        let fetcher_cls: jni::objects::JClass = cls_obj.into();
+        let Ok(src_str) = env.new_string(source) else { return; };
+        if env.call_static_method(
+            fetcher_cls,
+            "fetchAsync",
+            "(Landroid/content/Context;Ljava/lang/String;I)V",
+            &[
+                jni::objects::JValue::Object(&activity),
+                jni::objects::JValue::Object(&src_str),
+                jni::objects::JValue::Int(idx),
+            ],
+        ).is_err() {
+            let _ = env.exception_clear();
         }
     }
 }
@@ -1619,6 +1683,13 @@ fn android_main(app: slint::android::AndroidApp) {
         selected_all_app_action: 0,
         dock_indices: vec![0, 1, 2, 3, 4, 5, 6, 7],
         detail_back_text: "‹ Settings",
+        wallpaper_source: "Built-in",
+        auto_wallpaper: false,
+        live_fetch_seq: 0,
+        last_live_timestamp: String::new(),
+        live_wallpaper_image: slint::Image::default(),
+        live_title: String::new(),
+        live_credit: String::new(),
         base_blur_cache: std::cell::RefCell::new(std::collections::HashMap::new()),
         dock_frost_cache: std::cell::RefCell::new(None),
         focus_lens_cache: std::cell::RefCell::new(None),
@@ -1662,6 +1733,43 @@ fn android_main(app: slint::android::AndroidApp) {
                     let display_hours = if hours == 0 { 12 } else { hours };
                     let minutes = ((now + 1800) / 60) % 60;
                     win.set_clock_text(format!("{}:{:02}", display_hours, minutes).into());
+                }
+            },
+        );
+    }
+
+    // Live Wallpaper Poll Timer (Every 2 seconds)
+    let live_wp_timer = slint::Timer::default();
+    {
+        let window_weak = main_window.as_weak();
+        let state_ref = state.clone();
+        let app_ref = app_handle.clone();
+        live_wp_timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_secs(2),
+            move || {
+                let Some(dir) = app_ref.internal_data_path() else { return; };
+                let meta_path = dir.join("live_meta.txt");
+                let Ok(meta_str) = std::fs::read_to_string(&meta_path) else { return; };
+                let lines: Vec<&str> = meta_str.lines().collect();
+                if lines.len() < 3 { return; }
+                let ts = lines[2].trim();
+                if ts.is_empty() { return; }
+                let already_loaded = state_ref.borrow().last_live_timestamp == ts;
+                if already_loaded { return; }
+                let img_path = dir.join("live_wallpaper.jpg");
+                let Ok(bytes) = std::fs::read(&img_path) else { return; };
+                let Ok(dyn_img) = image::load_from_memory(&bytes) else { return; };
+                let rgba = dyn_img.to_rgba8();
+                let (w, h) = rgba.dimensions();
+                let slint_img = blur::pixels_to_image(rgba.as_raw(), w, h);
+                let mut s = state_ref.borrow_mut();
+                s.last_live_timestamp = ts.to_string();
+                s.live_title = lines[0].trim().to_string();
+                s.live_credit = lines[1].trim().to_string();
+                s.live_wallpaper_image = slint_img;
+                if let Some(win) = window_weak.upgrade() {
+                    sync_ui(&win, &s);
                 }
             },
         );
@@ -1901,20 +2009,44 @@ fn android_main(app: slint::android::AndroidApp) {
                             _ => {}
                         }
                     } else if s.current_group == "wallpaper_type" {
-                        if s.selected_detail_option == 0 {
-                            s.current_group = "background";
-                            s.selected_detail_option = s.wallpaper_idx as i32;
-                            s.detail_back_text = "‹ Wallpaper, Icons & Typography";
-                        } else if s.selected_detail_option == 1 {
-                            s.current_group = "icons";
-                            s.selected_detail_option = 0;
-                            s.detail_back_text = "‹ Wallpaper, Icons & Typography";
-                        } else {
-                            s.typography = match s.typography {
-                                "Manrope" => "Newsreader",
-                                "Newsreader" => "Geist",
-                                _ => "Manrope",
-                            };
+                        match s.selected_detail_option {
+                            0 => {
+                                s.wallpaper_source = match s.wallpaper_source {
+                                    "Built-in" => "Bing Daily",
+                                    "Bing Daily" => "Unsplash",
+                                    _ => "Built-in",
+                                };
+                                if s.wallpaper_source != "Built-in" {
+                                    trigger_wallpaper_fetch(&app_ref, s.wallpaper_source, s.live_fetch_seq);
+                                }
+                            }
+                            1 => {
+                                if s.wallpaper_source == "Built-in" {
+                                    s.wallpaper_source = "Bing Daily";
+                                }
+                                s.live_fetch_seq = s.live_fetch_seq.wrapping_add(1);
+                                trigger_wallpaper_fetch(&app_ref, s.wallpaper_source, s.live_fetch_seq);
+                            }
+                            2 => {
+                                s.auto_wallpaper = !s.auto_wallpaper;
+                            }
+                            3 => {
+                                s.current_group = "background";
+                                s.selected_detail_option = s.wallpaper_idx as i32;
+                                s.detail_back_text = "‹ Wallpaper, Icons & Typography";
+                            }
+                            4 => {
+                                s.current_group = "icons";
+                                s.selected_detail_option = 0;
+                                s.detail_back_text = "‹ Wallpaper, Icons & Typography";
+                            }
+                            _ => {
+                                s.typography = match s.typography {
+                                    "Manrope" => "Newsreader",
+                                    "Newsreader" => "Geist",
+                                    _ => "Manrope",
+                                };
+                            }
                         }
                     } else if s.current_group == "system_inputs" {
                         if s.selected_detail_option == 0 {
@@ -2426,7 +2558,7 @@ fn handle_settings_back(s: &mut AppState) {
         "icons" => {
             if s.detail_back_text.contains("Wallpaper") {
                 s.current_group = "wallpaper_type";
-                s.selected_detail_option = 1;
+                s.selected_detail_option = 4;
                 s.detail_back_text = "‹ Settings";
             } else {
                 s.current_group = "dock_nav";
@@ -2436,7 +2568,7 @@ fn handle_settings_back(s: &mut AppState) {
         }
         "background" | "typography" => {
             s.current_group = "wallpaper_type";
-            s.selected_detail_option = 0;
+            s.selected_detail_option = 3;
             s.detail_back_text = "‹ Settings";
         }
         "inputs" | "samsung" | "editor" => {
@@ -2480,7 +2612,7 @@ fn open_settings_detail(s: &mut AppState) {
 fn get_detail_options_len(s: &AppState) -> usize {
     match s.current_group {
         "dock_nav" => 3,
-        "wallpaper_type" => 3,
+        "wallpaper_type" => 6,
         "visual_effects" => 3,
         "system_inputs" => 3,
         "background" => WALLPAPERS.len(),
@@ -2541,20 +2673,44 @@ fn handle_detail_ok(win: &MainWindow, s: &mut AppState, app: &slint::android::An
             }
         }
         "wallpaper_type" => {
-            if s.selected_detail_option == 0 {
-                s.current_group = "background";
-                s.selected_detail_option = s.wallpaper_idx as i32;
-                s.detail_back_text = "‹ Wallpaper, Icons & Typography";
-            } else if s.selected_detail_option == 1 {
-                s.current_group = "icons";
-                s.selected_detail_option = 0;
-                s.detail_back_text = "‹ Wallpaper, Icons & Typography";
-            } else {
-                s.typography = match s.typography {
-                    "Manrope" => "Newsreader",
-                    "Newsreader" => "Geist",
-                    _ => "Manrope",
-                };
+            match s.selected_detail_option {
+                0 => {
+                    s.wallpaper_source = match s.wallpaper_source {
+                        "Built-in" => "Bing Daily",
+                        "Bing Daily" => "Unsplash",
+                        _ => "Built-in",
+                    };
+                    if s.wallpaper_source != "Built-in" {
+                        trigger_wallpaper_fetch(app, s.wallpaper_source, s.live_fetch_seq);
+                    }
+                }
+                1 => {
+                    if s.wallpaper_source == "Built-in" {
+                        s.wallpaper_source = "Bing Daily";
+                    }
+                    s.live_fetch_seq = s.live_fetch_seq.wrapping_add(1);
+                    trigger_wallpaper_fetch(app, s.wallpaper_source, s.live_fetch_seq);
+                }
+                2 => {
+                    s.auto_wallpaper = !s.auto_wallpaper;
+                }
+                3 => {
+                    s.current_group = "background";
+                    s.selected_detail_option = s.wallpaper_idx as i32;
+                    s.detail_back_text = "‹ Wallpaper, Icons & Typography";
+                }
+                4 => {
+                    s.current_group = "icons";
+                    s.selected_detail_option = 0;
+                    s.detail_back_text = "‹ Wallpaper, Icons & Typography";
+                }
+                _ => {
+                    s.typography = match s.typography {
+                        "Manrope" => "Newsreader",
+                        "Newsreader" => "Geist",
+                        _ => "Manrope",
+                    };
+                }
             }
         }
         "visual_effects" => {
@@ -2582,6 +2738,7 @@ fn handle_detail_ok(win: &MainWindow, s: &mut AppState, app: &slint::android::An
         }
         "background" => {
             if s.selected_detail_option >= 0 && (s.selected_detail_option as usize) < WALLPAPERS.len() {
+                s.wallpaper_source = "Built-in";
                 s.wallpaper_idx = s.selected_detail_option as usize;
                 s.dock_frost_cache.borrow_mut().take();
                 save_art_wallpaper_for_dream(app, s.wallpaper_idx);
@@ -2614,6 +2771,11 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
     win.set_settings_open(s.settings_open);
     win.set_settings_detail(s.settings_detail);
     win.set_wallpaper_idx(s.wallpaper_idx as i32);
+    let use_live = s.wallpaper_source != "Built-in" && s.live_wallpaper_image.size().width > 0;
+    win.set_use_live_wallpaper(use_live);
+    if use_live {
+        win.set_live_wallpaper_image(s.live_wallpaper_image.clone());
+    }
     let (clean_frost, dock_frost) = s.get_frost_images(s.wallpaper_idx);
     win.set_dynamic_frost_image(clean_frost);
     win.set_dock_frost_image(dock_frost);
@@ -2659,7 +2821,10 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
 
     // Art Mode sync
     win.set_art_mode(s.art_mode);
-    if s.wallpaper_idx < WALLPAPERS.len() {
+    if use_live && !s.live_title.is_empty() {
+        win.set_art_title(s.live_title.clone().into());
+        win.set_art_artist(s.live_credit.clone().into());
+    } else if s.wallpaper_idx < WALLPAPERS.len() {
         let meta = &WALLPAPERS[s.wallpaper_idx];
         win.set_art_title(meta.name.into());
         win.set_art_artist(meta.credit.into());
@@ -2780,14 +2945,37 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
             }
             "wallpaper_type" => {
                 win.set_detail_title("Wallpaper, Icons & Typography".into());
-                win.set_detail_desc("Select curated photographic landscapes, icon packs, or fine typography.".into());
+                win.set_detail_desc("Choose Bing Daily, Unsplash, built-in landscapes, icon packs, or fonts.".into());
                 let list = Rc::new(VecModel::default());
+                list.push(DetailOption {
+                    id: "wp_feed".into(),
+                    title: format!("Wallpaper Feed: {}", s.wallpaper_source).into(),
+                    desc: "Built-in · Bing Daily · Unsplash (OK to cycle & fetch)".into(),
+                    active: s.wallpaper_source != "Built-in",
+                });
+                let fetch_desc = if !s.live_title.is_empty() && s.wallpaper_source != "Built-in" {
+                    format!("Current: {} ({})", s.live_title, s.live_credit)
+                } else {
+                    "Download a fresh 4K UHD wallpaper from Bing or Unsplash".to_string()
+                };
+                list.push(DetailOption {
+                    id: "wp_fetch".into(),
+                    title: "Fetch New Wallpaper Now".into(),
+                    desc: fetch_desc.into(),
+                    active: false,
+                });
+                list.push(DetailOption {
+                    id: "wp_auto".into(),
+                    title: format!("Auto-Refresh Daily: {}", if s.auto_wallpaper { "On" } else { "Off" }).into(),
+                    desc: "Automatically fetch a new online wallpaper on startup".into(),
+                    active: s.auto_wallpaper,
+                });
                 let wp_name = if s.wallpaper_idx < WALLPAPERS.len() { WALLPAPERS[s.wallpaper_idx].name } else { "Photo" };
                 list.push(DetailOption {
                     id: "nav_bg".into(),
-                    title: format!("Background Wallpaper: {}", wp_name).into(),
-                    desc: "15 curated photographic landscapes and fine art galleries (OK to open)".into(),
-                    active: true,
+                    title: format!("Built-in Landscapes: {}", wp_name).into(),
+                    desc: "20 curated 1080p-friendly landscapes (OK to open)".into(),
+                    active: s.wallpaper_source == "Built-in",
                 });
                 list.push(DetailOption {
                     id: "nav_icons".into(),
