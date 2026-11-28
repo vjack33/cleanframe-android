@@ -174,9 +174,182 @@ pub struct AppState {
     pub live_wallpaper_image: slint::Image,
     pub live_title: String,
     pub live_credit: String,
+    pub data_dir: Option<std::path::PathBuf>,
+    pub saved_prefs_sig: std::cell::RefCell<String>,
     pub base_blur_cache: std::cell::RefCell<std::collections::HashMap<(usize, usize), (Vec<u8>, slint::Image)>>,
     pub dock_frost_cache: std::cell::RefCell<Option<(usize, usize, u32, slint::Image, slint::Image)>>,
     pub focus_lens_cache: std::cell::RefCell<Option<(slint::Image, slint::Image, slint::Image)>>,
+}
+
+fn build_prefs_string(win: &MainWindow, s: &AppState) -> String {
+    let apps = win.get_apps();
+    let mut pkgs = Vec::with_capacity(apps.row_count());
+    for i in 0..apps.row_count() {
+        if let Some(item) = apps.row_data(i) {
+            pkgs.push(item.pkg.to_string());
+        }
+    }
+    format!(
+        "wallpaper_idx={}\nwallpaper_source={}\nwallpaper_category={}\nauto_switch_secs={}\nlayout_mode={}\ntypography={}\nfocus_style={}\nicon_pack={}\ndark_mode={}\nincrease_contrast={}\nreduce_motion={}\ndock_pkgs={}\n",
+        s.wallpaper_idx,
+        s.wallpaper_source,
+        s.wallpaper_category,
+        s.auto_switch_secs,
+        s.layout_mode,
+        s.typography,
+        s.focus_style,
+        s.icon_pack.replace('\n', " "),
+        s.dark_mode,
+        s.increase_contrast,
+        s.reduce_motion,
+        pkgs.join(","),
+    )
+}
+
+fn save_prefs_if_dirty(win: &MainWindow, s: &AppState) {
+    let Some(dir) = s.data_dir.clone() else { return; };
+    let serialized = build_prefs_string(win, s);
+    if *s.saved_prefs_sig.borrow() == serialized {
+        return;
+    }
+    let _ = std::fs::create_dir_all(&dir);
+    let tmp_path = dir.join("cleanframe_prefs.tmp");
+    let final_path = dir.join("cleanframe_prefs.txt");
+    if std::fs::write(&tmp_path, serialized.as_bytes()).is_ok() {
+        let _ = std::fs::rename(&tmp_path, &final_path);
+        *s.saved_prefs_sig.borrow_mut() = serialized;
+    }
+}
+
+fn load_prefs_and_restore(win: &MainWindow, app: &slint::android::AndroidApp, s: &mut AppState) {
+    let Some(dir) = s.data_dir.clone() else {
+        update_dock_and_all_apps(win, s);
+        return;
+    };
+    let prefs_path = dir.join("cleanframe_prefs.txt");
+    let mut restored_dock_pkgs: Vec<String> = Vec::new();
+    let mut has_dock_pkgs = false;
+
+    if let Ok(content) = std::fs::read_to_string(&prefs_path) {
+        for line in content.lines() {
+            let Some((k, v)) = line.split_once('=') else { continue; };
+            let v = v.trim();
+            match k.trim() {
+                "wallpaper_idx" => {
+                    if let Ok(idx) = v.parse::<usize>() {
+                        if idx < WALLPAPERS.len() { s.wallpaper_idx = idx; }
+                    }
+                }
+                "wallpaper_source" => {
+                    s.wallpaper_source = match v {
+                        "Bing Daily" => "Bing Daily",
+                        "4K Categories" => "4K Categories",
+                        "Unsplash" => "Unsplash",
+                        _ => "Built-in",
+                    };
+                }
+                "wallpaper_category" => {
+                    s.wallpaper_category = match v {
+                        "Architecture" => "Architecture",
+                        "Space & Night" => "Space & Night",
+                        "Ocean & Coast" => "Ocean & Coast",
+                        "Mountains" => "Mountains",
+                        "Minimalist" => "Minimalist",
+                        _ => "Nature & Mist",
+                    };
+                }
+                "auto_switch_secs" => {
+                    if let Ok(secs) = v.parse::<u64>() {
+                        s.auto_switch_secs = match secs {
+                            300 | 900 | 1800 | 3600 | 21600 | 86400 => secs,
+                            _ => 0,
+                        };
+                    }
+                }
+                "layout_mode" => {
+                    s.layout_mode = if v == "List" { "List" } else { "Dock" };
+                }
+                "typography" => {
+                    s.typography = match v {
+                        "Newsreader" => "Newsreader",
+                        "Geist" => "Geist",
+                        _ => "Manrope",
+                    };
+                }
+                "focus_style" => {
+                    s.focus_style = match v {
+                        "Round" => "Round",
+                        "Minimal Type" => "Minimal Type",
+                        _ => "Glass Plate",
+                    };
+                }
+                "icon_pack" => {
+                    if !v.is_empty() { s.icon_pack = v.to_string(); }
+                }
+                "dark_mode" => s.dark_mode = v == "true",
+                "increase_contrast" => s.increase_contrast = v == "true",
+                "reduce_motion" => s.reduce_motion = v == "true",
+                "dock_pkgs" => {
+                    has_dock_pkgs = true;
+                    for pkg in v.split(',') {
+                        let p = pkg.trim();
+                        if !p.is_empty() { restored_dock_pkgs.push(p.to_string()); }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if has_dock_pkgs && !restored_dock_pkgs.is_empty() {
+        let all_model = win.get_all_apps_list();
+        let total = all_model.row_count();
+        let mut new_indices = Vec::new();
+        for pkg in &restored_dock_pkgs {
+            for i in 0..total {
+                if let Some(item) = all_model.row_data(i) {
+                    if item.pkg.as_str() == pkg.as_str() && !new_indices.contains(&i) {
+                        new_indices.push(i);
+                        break;
+                    }
+                }
+            }
+        }
+        if !new_indices.is_empty() {
+            s.dock_indices = new_indices;
+        }
+    }
+
+    if s.icon_pack != "CleanFrame default" {
+        apply_icon_pack_to_models(win, s, app);
+    } else {
+        update_dock_and_all_apps(win, s);
+    }
+
+    // Restore cached live wallpaper immediately if present
+    let meta_path = dir.join("live_meta.txt");
+    let img_path = dir.join("live_wallpaper.jpg");
+    if let (Ok(meta_str), Ok(bytes)) = (std::fs::read_to_string(&meta_path), std::fs::read(&img_path)) {
+        let lines: Vec<&str> = meta_str.lines().collect();
+        if lines.len() >= 3 {
+            if let Ok(dyn_img) = image::load_from_memory(&bytes) {
+                let rgba = dyn_img.to_rgba8();
+                let (w, h) = rgba.dimensions();
+                s.last_live_timestamp = lines[2].trim().to_string();
+                s.live_title = lines[0].trim().to_string();
+                s.live_credit = lines[1].trim().to_string();
+                s.live_wallpaper_image = blur::pixels_to_image(rgba.as_raw(), w, h);
+            }
+        }
+    } else if s.wallpaper_source != "Built-in" {
+        trigger_wallpaper_fetch(app, s.wallpaper_source, s.live_fetch_seq, s.wallpaper_category);
+    }
+
+    if s.wallpaper_source == "Built-in" {
+        save_art_wallpaper_for_dream(app, s.wallpaper_idx);
+    }
+
+    *s.saved_prefs_sig.borrow_mut() = build_prefs_string(win, s);
 }
 
 fn save_art_wallpaper_for_dream(app: &slint::android::AndroidApp, idx: usize) {
@@ -1690,19 +1863,27 @@ fn android_main(app: slint::android::AndroidApp) {
         live_wallpaper_image: slint::Image::default(),
         live_title: String::new(),
         live_credit: String::new(),
+        data_dir: app.internal_data_path(),
+        saved_prefs_sig: std::cell::RefCell::new(String::new()),
         base_blur_cache: std::cell::RefCell::new(std::collections::HashMap::new()),
         dock_frost_cache: std::cell::RefCell::new(None),
         focus_lens_cache: std::cell::RefCell::new(None),
     }));
 
     populate_installed_apps_into_ui(&main_window, &app);
-    update_dock_and_all_apps(&main_window, &mut state.borrow_mut());
+    load_prefs_and_restore(&main_window, &app, &mut state.borrow_mut());
 
-    main_window.set_clock_text("3:37".into());
-    main_window.set_focused_caption("Prime Video".into());
-    main_window.set_selected_app(3);
-    main_window.set_wallpaper_idx(2);
-    save_art_wallpaper_for_dream(&app, 2);
+    let now_init = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let init_h = {
+        let h = ((now_init / 3600) + 5) % 12;
+        if h == 0 { 12 } else { h }
+    };
+    let init_m = ((now_init + 1800) / 60) % 60;
+    main_window.set_clock_text(format!("{}:{:02}", init_h, init_m).into());
+
     let (clean_frost, dock_frost) = state.borrow().get_frost_images(6);
     main_window.set_dynamic_frost_image(clean_frost);
     main_window.set_dock_frost_image(dock_frost);
@@ -1710,8 +1891,8 @@ fn android_main(app: slint::android::AndroidApp) {
     main_window.set_focus_lens_image(dock_lens);
     main_window.set_focus_list_lens_image(list_lens);
     main_window.set_round_focus_lens_image(round_lens);
-    main_window.set_current_layout("Dock".into());
     main_window.set_now_playing_visible(false);
+    sync_ui(&main_window, &state.borrow());
 
     let app_handle = Rc::new(app);
 
@@ -3271,4 +3452,6 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
             }
         }
     }
+
+    save_prefs_if_dirty(win, s);
 }
