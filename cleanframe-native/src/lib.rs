@@ -1839,18 +1839,15 @@ fn android_main(app: slint::android::AndroidApp) {
                 }
             } else if s.layout_mode == "Dock" {
                 if s.active_zone == "apps" {
-                    s.active_zone = "inputs";
-                    s.selected_input = 0;
-                } else if s.active_zone == "inputs" {
                     if s.now_playing_visible {
                         s.active_zone = "media";
                     } else {
-                        s.active_zone = "util";
-                        s.selected_util = 0;
+                        s.active_zone = "inputs";
+                        s.selected_input = 0;
                     }
                 } else if s.active_zone == "media" {
-                    s.active_zone = "util";
-                    s.selected_util = 0;
+                    s.active_zone = "inputs";
+                    s.selected_input = 0;
                 }
             } else {
                 // List Mode
@@ -1902,17 +1899,13 @@ fn android_main(app: slint::android::AndroidApp) {
                     s.selected_setting += 1;
                 }
             } else if s.layout_mode == "Dock" {
-                if s.active_zone == "util" {
+                if s.active_zone == "util" || s.active_zone == "inputs" {
                     if s.now_playing_visible {
                         s.active_zone = "media";
                     } else {
-                        s.active_zone = "inputs";
-                        s.selected_input = 0;
+                        s.active_zone = "apps";
                     }
                 } else if s.active_zone == "media" {
-                    s.active_zone = "inputs";
-                    s.selected_input = 0;
-                } else if s.active_zone == "inputs" {
                     s.active_zone = "apps";
                 }
             } else {
@@ -1972,6 +1965,9 @@ fn android_main(app: slint::android::AndroidApp) {
                 } else if s.active_zone == "util" {
                     if s.selected_util > 0 {
                         s.selected_util -= 1;
+                    } else {
+                        s.active_zone = "inputs";
+                        s.selected_input = HDMI_IDS.len() - 1;
                     }
                 }
             } else {
@@ -2121,8 +2117,11 @@ fn android_main(app: slint::android::AndroidApp) {
                         s.selected_app += 1;
                     }
                 } else if s.active_zone == "inputs" {
-                    if s.selected_input < 3 {
+                    if s.selected_input + 1 < HDMI_IDS.len() {
                         s.selected_input += 1;
+                    } else {
+                        s.active_zone = "util";
+                        s.selected_util = 0;
                     }
                 } else if s.active_zone == "util" {
                     if s.selected_util < 3 {
