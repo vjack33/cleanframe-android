@@ -1,7 +1,6 @@
 package com.cleanframe.tv;
 
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 
 import org.json.JSONArray;
@@ -18,7 +17,7 @@ import java.nio.charset.StandardCharsets;
 public class WallpaperFetcher {
     private static volatile boolean isFetching = false;
 
-    public static void fetchAsync(final Context context, final String source, final int index) {
+    public static void fetchAsync(final Context context, final String source, final int index, final String category) {
         if (isFetching || context == null) return;
         isFetching = true;
 
@@ -27,6 +26,7 @@ public class WallpaperFetcher {
             public void run() {
                 try {
                     String imageUrl = null;
+                    String fallbackUrl = null;
                     String title = "Live Wallpaper";
                     String credit = source;
 
@@ -42,7 +42,8 @@ public class WallpaperFetcher {
                                 String urlBase = img.optString("urlbase", "");
                                 String urlRel = img.optString("url", "");
                                 if (!urlBase.isEmpty()) {
-                                    imageUrl = "https://www.bing.com" + urlBase + "_1920x1080.jpg";
+                                    imageUrl = "https://www.bing.com" + urlBase + "_UHD.jpg";
+                                    fallbackUrl = "https://www.bing.com" + urlBase + "_1920x1080.jpg";
                                 } else if (!urlRel.isEmpty()) {
                                     imageUrl = "https://www.bing.com" + urlRel;
                                 }
@@ -53,16 +54,37 @@ public class WallpaperFetcher {
                             }
                         }
                     } else {
-                        // "Nature Mist" / "Unsplash" curated 1080p landscape feed
-                        // Uses Unsplash-backed Picsum 1920x1080 with curated landscape fallback
+                        String catLabel = (category != null && !category.isEmpty()) ? category : "Nature & Mist";
+                        String query = categoryToQuery(catLabel);
+                        String apiUrl = "https://wallhaven.cc/api/v1/search?q=" + query
+                                + "&atleast=3840x2160&ratios=16x9,16x10&purity=100&sorting=random";
+                        String jsonStr = downloadText(apiUrl);
+                        if (jsonStr != null) {
+                            JSONObject root = new JSONObject(jsonStr);
+                            JSONArray data = root.optJSONArray("data");
+                            if (data != null && data.length() > 0) {
+                                int pick = Math.abs(index) % data.length();
+                                JSONObject item = data.getJSONObject(pick);
+                                imageUrl = item.optString("path", null);
+                                String res = item.optString("resolution", "4K UHD");
+                                title = catLabel + " · " + res;
+                                credit = source + " · " + catLabel;
+                            }
+                        }
                         long seed = System.currentTimeMillis() / 1000L + index;
-                        imageUrl = "https://picsum.photos/seed/cleanframe" + seed + "/1920/1080.jpg";
-                        title = "Curated Landscape #" + ((seed % 900) + 100);
-                        credit = "Unsplash · Picsum 1080p";
+                        fallbackUrl = "https://picsum.photos/seed/cleanframe" + seed + "/3840/2160.jpg";
+                        if (imageUrl == null || imageUrl.isEmpty()) {
+                            imageUrl = fallbackUrl;
+                            title = catLabel + " #" + ((seed % 900) + 100);
+                            credit = source + " · 4K UHD";
+                        }
                     }
 
                     if (imageUrl != null) {
                         byte[] imgBytes = downloadBytes(imageUrl);
+                        if ((imgBytes == null || imgBytes.length <= 8192) && fallbackUrl != null) {
+                            imgBytes = downloadBytes(fallbackUrl);
+                        }
                         if (imgBytes != null && imgBytes.length > 8192) {
                             BitmapFactory.Options opts = new BitmapFactory.Options();
                             opts.inJustDecodeBounds = true;
@@ -89,6 +111,15 @@ public class WallpaperFetcher {
         }).start();
     }
 
+    private static String categoryToQuery(String category) {
+        if ("Architecture".equals(category)) return "architecture+cityscape+bridge";
+        if ("Space & Night".equals(category)) return "space+stars+night+sky";
+        if ("Ocean & Coast".equals(category)) return "ocean+coast+waves";
+        if ("Mountains".equals(category)) return "mountains+alpine+peaks";
+        if ("Minimalist".equals(category)) return "minimalist+landscape";
+        return "forest+mist+nature";
+    }
+
     private static String downloadText(String urlStr) {
         byte[] bytes = downloadBytes(urlStr);
         if (bytes == null) return null;
@@ -102,11 +133,10 @@ public class WallpaperFetcher {
             conn = (HttpURLConnection) url.openConnection();
             conn.setInstanceFollowRedirects(true);
             conn.setConnectTimeout(10000);
-            conn.setReadTimeout(15000);
+            conn.setReadTimeout(20000);
             conn.setRequestProperty("User-Agent", "CleanFrameTV/2.0");
             int code = conn.getResponseCode();
             if (code >= 200 && code < 400) {
-                // Handle manual redirect if protocol changes (http -> https)
                 if (code >= 300) {
                     String loc = conn.getHeaderField("Location");
                     if (loc != null && !loc.isEmpty()) {
@@ -138,4 +168,3 @@ public class WallpaperFetcher {
         } catch (Exception ignored) {}
     }
 }
-
