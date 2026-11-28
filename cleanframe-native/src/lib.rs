@@ -32,23 +32,7 @@ pub const WALLPAPERS: [WallpaperMeta; 15] = [
     WallpaperMeta { id: "alpine", name: "Alpine glow", credit: "4K UHD Landscape", desc: "High mountain alpenglow at sunrise" },
 ];
 
-const WALLPAPER_FULL: [&[u8]; 15] = [
-    include_bytes!("../ui/assets/wallpapers/misty.jpg"),
-    include_bytes!("../ui/assets/wallpapers/cove.jpg"),
-    include_bytes!("../ui/assets/wallpapers/forest.jpg"),
-    include_bytes!("../ui/assets/wallpapers/valley.jpg"),
-    include_bytes!("../ui/assets/wallpapers/night.jpg"),
-    include_bytes!("../ui/assets/wallpapers/peaks.jpg"),
-    include_bytes!("../ui/assets/wallpapers/bridge.jpg"),
-    include_bytes!("../ui/assets/wallpapers/ridge.jpg"),
-    include_bytes!("../ui/assets/wallpapers/golden.jpg"),
-    include_bytes!("../ui/assets/wallpapers/summit.jpg"),
-    include_bytes!("../ui/assets/wallpapers/goldcoast.jpg"),
-    include_bytes!("../ui/assets/wallpapers/sydney.jpg"),
-    include_bytes!("../ui/assets/wallpapers/amber.jpg"),
-    include_bytes!("../ui/assets/wallpapers/mint.jpg"),
-    include_bytes!("../ui/assets/wallpapers/alpine.jpg"),
-];
+
 
 /// Dynamic on-the-fly blur for ANY custom wallpaper file from disk, gallery, or USB.
 #[allow(dead_code)]
@@ -173,12 +157,15 @@ pub struct AppState {
     pub last_live_timestamp: String,
     pub max_ui_w: u32,
     pub max_ui_h: u32,
+    pub app: Option<slint::android::AndroidApp>,
+    pub builtin_wallpaper_image: slint::Image,
     pub live_wallpaper_image: slint::Image,
     pub live_preview_image: slint::Image,
     pub live_title: String,
     pub live_credit: String,
     pub data_dir: Option<std::path::PathBuf>,
     pub saved_prefs_sig: std::cell::RefCell<String>,
+    pub cached_builtin_idx: std::cell::RefCell<Option<usize>>,
     pub cached_live_ts: std::cell::RefCell<String>,
     pub cached_settings_sig: std::cell::RefCell<String>,
     pub cached_detail_sig: std::cell::RefCell<String>,
@@ -187,17 +174,77 @@ pub struct AppState {
     pub focus_lens_cache: std::cell::RefCell<Option<(slint::Image, slint::Image, slint::Image)>>,
 }
 
-fn decode_live_wallpapers(bytes: &[u8], max_w: u32, max_h: u32) -> Option<(slint::Image, slint::Image)> {
-    let dyn_img = image::load_from_memory(bytes).ok()?;
-    let (w, h) = (dyn_img.width(), dyn_img.height());
-    let main_rgba = if w > max_w || h > max_h {
-        dyn_img.resize_to_fill(max_w, max_h, image::imageops::FilterType::Triangle).to_rgba8()
-    } else {
-        dyn_img.to_rgba8()
-    };
-    let main_img = blur::pixels_to_image(main_rgba.as_raw(), main_rgba.width(), main_rgba.height());
-    let preview_rgba = dyn_img.resize_to_fill(640, 360, image::imageops::FilterType::Triangle).to_rgba8();
-    let preview_img = blur::pixels_to_image(preview_rgba.as_raw(), 640, 360);
+fn rgba_packet_to_image(packet: &[u8]) -> Option<slint::Image> {
+    if packet.len() < 8 { return None; }
+    let w = i32::from_le_bytes([packet[0], packet[1], packet[2], packet[3]]);
+    let h = i32::from_le_bytes([packet[4], packet[5], packet[6], packet[7]]);
+    if w <= 0 || h <= 0 { return None; }
+    let expected = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    if packet.len() < 8 + expected { return None; }
+    Some(blur::pixels_to_image(&packet[8..8 + expected], w as u32, h as u32))
+}
+
+#[cfg(target_os = "android")]
+fn load_asset_wallpaper(app: &slint::android::AndroidApp, wp_id: &str, max_w: u32, max_h: u32) -> Option<slint::Image> {
+    unsafe {
+        let vm_ptr = app.vm_as_ptr() as *mut jni::sys::JavaVM;
+        if vm_ptr.is_null() { return None; }
+        let vm = jni::JavaVM::from_raw(vm_ptr).ok()?;
+        let mut env = vm.attach_current_thread().ok()?;
+        let activity = jni::objects::JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject);
+        let loader = env.call_method(&activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[]).ok()?.l().ok()?;
+        let cls_name = env.new_string("com.cleanframe.tv.WallpaperAssets").ok()?;
+        let cls_obj = env.call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[(&cls_name).into()]).ok()?.l().ok()?;
+        let cls: jni::objects::JClass = cls_obj.into();
+        let id_str = env.new_string(wp_id).ok()?;
+        let res = env.call_static_method(
+            cls,
+            "loadAssetWallpaperRgba",
+            "(Landroid/content/Context;Ljava/lang/String;II)[B",
+            &[(&activity).into(), (&id_str).into(), (max_w as i32).into(), (max_h as i32).into()],
+        ).ok()?.l().ok()?;
+        if res.as_raw().is_null() { return None; }
+        let jbytes = jni::objects::JByteArray::from(res);
+        let len = env.get_array_length(&jbytes).ok()? as usize;
+        let mut raw_i8 = vec![0i8; len];
+        env.get_byte_array_region(&jbytes, 0, &mut raw_i8).ok()?;
+        let bytes: Vec<u8> = raw_i8.into_iter().map(|b| b as u8).collect();
+        rgba_packet_to_image(&bytes)
+    }
+}
+
+#[cfg(target_os = "android")]
+fn load_file_wallpaper(app: &slint::android::AndroidApp, path: &std::path::Path, max_w: u32, max_h: u32) -> Option<slint::Image> {
+    unsafe {
+        let vm_ptr = app.vm_as_ptr() as *mut jni::sys::JavaVM;
+        if vm_ptr.is_null() { return None; }
+        let vm = jni::JavaVM::from_raw(vm_ptr).ok()?;
+        let mut env = vm.attach_current_thread().ok()?;
+        let activity = jni::objects::JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject);
+        let loader = env.call_method(&activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[]).ok()?.l().ok()?;
+        let cls_name = env.new_string("com.cleanframe.tv.WallpaperAssets").ok()?;
+        let cls_obj = env.call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[(&cls_name).into()]).ok()?.l().ok()?;
+        let cls: jni::objects::JClass = cls_obj.into();
+        let p_str = env.new_string(path.to_string_lossy().as_ref()).ok()?;
+        let res = env.call_static_method(
+            cls,
+            "loadFileWallpaperRgba",
+            "(Ljava/lang/String;II)[B",
+            &[(&p_str).into(), (max_w as i32).into(), (max_h as i32).into()],
+        ).ok()?.l().ok()?;
+        if res.as_raw().is_null() { return None; }
+        let jbytes = jni::objects::JByteArray::from(res);
+        let len = env.get_array_length(&jbytes).ok()? as usize;
+        let mut raw_i8 = vec![0i8; len];
+        env.get_byte_array_region(&jbytes, 0, &mut raw_i8).ok()?;
+        let bytes: Vec<u8> = raw_i8.into_iter().map(|b| b as u8).collect();
+        rgba_packet_to_image(&bytes)
+    }
+}
+
+fn decode_live_wallpapers(app: &slint::android::AndroidApp, img_path: &std::path::Path, max_w: u32, max_h: u32) -> Option<(slint::Image, slint::Image)> {
+    let main_img = load_file_wallpaper(app, img_path, max_w, max_h)?;
+    let preview_img = load_file_wallpaper(app, img_path, 640, 360).unwrap_or_else(|| main_img.clone());
     Some((main_img, preview_img))
 }
 
@@ -325,62 +372,125 @@ fn load_prefs_and_restore(win: &MainWindow, app: &slint::android::AndroidApp, s:
         let all_model = win.get_all_apps_list();
         let total = all_model.row_count();
         let mut new_indices = Vec::new();
+        let mut extra_installed: Option<Vec<(String, String)>> = None;
+        let full_model = Rc::new(slint::VecModel::default());
+        for i in 0..total {
+            if let Some(item) = all_model.row_data(i) {
+                full_model.push(item);
+            }
+        }
+        let fallback_icon = full_model.row_data(0).map(|i| i.icon).unwrap_or_default();
+
         for pkg in &restored_dock_pkgs {
-            for i in 0..total {
-                if let Some(item) = all_model.row_data(i) {
-                    if item.pkg.as_str() == pkg.as_str() && !new_indices.contains(&i) {
-                        new_indices.push(i);
+            let mut found = None;
+            for i in 0..full_model.row_count() {
+                if let Some(item) = full_model.row_data(i) {
+                    if item.pkg.as_str() == pkg.as_str() {
+                        found = Some(i);
                         break;
                     }
                 }
             }
+            if found.is_none() {
+                // Lazily load ONLY the pinned custom app needed for Frame 1 Dock
+                let list_ref = extra_installed.get_or_insert_with(|| query_installed_apps(app));
+                if let Some((_, label)) = list_ref.iter().find(|(p, _)| p == pkg) {
+                    let loaded_icon = load_app_icon_image(app, pkg, pkg, label, None, None);
+                    let is_vec = loaded_icon.is_none();
+                    let icon = loaded_icon.unwrap_or_else(|| fallback_icon.clone());
+                    let idx = full_model.row_count();
+                    full_model.push(AppItem {
+                        id: pkg.clone().into(),
+                        name: label.clone().into(),
+                        pkg: pkg.clone().into(),
+                        icon,
+                        brand_color: slint::Color::from_rgb_u8(200, 210, 225),
+                        in_dock: true,
+                        is_vector: is_vec,
+                    });
+                    found = Some(idx);
+                }
+            }
+            if let Some(i) = found {
+                if !new_indices.contains(&i) {
+                    new_indices.push(i);
+                }
+            }
         }
+        win.set_all_apps_list(full_model.into());
         if !new_indices.is_empty() {
             s.dock_indices = new_indices;
         }
     }
 
-    if s.icon_pack != "CleanFrame default" {
+    if s.icon_pack != "CleanFrame default" && s.icon_pack != "Full Color" {
+        s.installed_icon_packs = query_installed_icon_packs(app);
+        apply_icon_pack_to_models(win, s, app);
+    } else if s.icon_pack != "CleanFrame default" {
         apply_icon_pack_to_models(win, s, app);
     } else {
         update_dock_and_all_apps(win, s);
     }
 
-    // Restore cached live wallpaper immediately if present
-    let meta_path = dir.join("live_meta.txt");
-    let img_path = dir.join("live_wallpaper.jpg");
-    if let (Ok(meta_str), Ok(bytes)) = (std::fs::read_to_string(&meta_path), std::fs::read(&img_path)) {
-        let lines: Vec<&str> = meta_str.lines().collect();
-        if lines.len() >= 3 {
-            if let Some((main_img, preview_img)) = decode_live_wallpapers(&bytes, s.max_ui_w, s.max_ui_h) {
-                s.last_live_timestamp = lines[2].trim().to_string();
-                s.live_title = lines[0].trim().to_string();
-                s.live_credit = lines[1].trim().to_string();
-                s.live_wallpaper_image = main_img;
-                s.live_preview_image = preview_img;
-            }
-        }
-    } else if s.wallpaper_source != "Built-in" {
-        trigger_wallpaper_fetch(app, s.wallpaper_source, s.live_fetch_seq, s.wallpaper_category);
-    }
-
+    // Load ONLY the active Frame 1 wallpaper (~20ms via libjpeg-turbo inSampleSize)
     if s.wallpaper_source == "Built-in" {
+        let wp_id = WALLPAPERS[s.wallpaper_idx.min(WALLPAPERS.len() - 1)].id;
+        if let Some(img) = load_asset_wallpaper(app, wp_id, s.max_ui_w, s.max_ui_h) {
+            s.builtin_wallpaper_image = img;
+        }
         save_art_wallpaper_for_dream(app, s.wallpaper_idx);
+    } else {
+        let meta_path = dir.join("live_meta.txt");
+        let img_path = dir.join("live_wallpaper.jpg");
+        if meta_path.exists() && img_path.exists() {
+            if let Ok(meta_str) = std::fs::read_to_string(&meta_path) {
+                let lines: Vec<&str> = meta_str.lines().collect();
+                if lines.len() >= 3 {
+                    if let Some((main_img, preview_img)) = decode_live_wallpapers(app, &img_path, s.max_ui_w, s.max_ui_h) {
+                        s.last_live_timestamp = lines[2].trim().to_string();
+                        s.live_title = lines[0].trim().to_string();
+                        s.live_credit = lines[1].trim().to_string();
+                        s.live_wallpaper_image = main_img;
+                        s.live_preview_image = preview_img;
+                    }
+                }
+            }
+        } else {
+            let wp_id = WALLPAPERS[s.wallpaper_idx.min(WALLPAPERS.len() - 1)].id;
+            if let Some(img) = load_asset_wallpaper(app, wp_id, s.max_ui_w, s.max_ui_h) {
+                s.builtin_wallpaper_image = img;
+            }
+            trigger_wallpaper_fetch(app, s.wallpaper_source, s.live_fetch_seq, s.wallpaper_category);
+        }
     }
 
     *s.saved_prefs_sig.borrow_mut() = build_prefs_string(win, s);
 }
 
 fn save_art_wallpaper_for_dream(app: &slint::android::AndroidApp, idx: usize) {
-    let idx = idx.min(WALLPAPER_FULL.len().saturating_sub(1));
-    if let Some(dir) = app.internal_data_path() {
-        let _ = std::fs::create_dir_all(&dir);
-        let img_path = dir.join("art_wallpaper.jpg");
-        let _ = std::fs::write(img_path, WALLPAPER_FULL[idx]);
-        if idx < WALLPAPERS.len() {
-            let meta_path = dir.join("art_meta.txt");
-            let meta = format!("{}\n{}\n", WALLPAPERS[idx].name, WALLPAPERS[idx].credit);
-            let _ = std::fs::write(meta_path, meta);
+    let idx = idx.min(WALLPAPERS.len().saturating_sub(1));
+    let wp = &WALLPAPERS[idx];
+    unsafe {
+        let vm_ptr = app.vm_as_ptr() as *mut jni::sys::JavaVM;
+        if vm_ptr.is_null() { return; }
+        let Ok(vm) = jni::JavaVM::from_raw(vm_ptr) else { return; };
+        let Ok(mut env) = vm.attach_current_thread() else { return; };
+        let activity = jni::objects::JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject);
+        let Ok(loader_val) = env.call_method(&activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[]) else { return; };
+        let Ok(loader) = loader_val.l() else { return; };
+        let Ok(cls_name) = env.new_string("com.cleanframe.tv.WallpaperAssets") else { return; };
+        let Ok(cls_val) = env.call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[(&cls_name).into()]) else { let _ = env.exception_clear(); return; };
+        let Ok(cls_obj) = cls_val.l() else { return; };
+        let cls: jni::objects::JClass = cls_obj.into();
+        if let (Ok(s_id), Ok(s_title), Ok(s_credit)) = (env.new_string(wp.id), env.new_string(wp.name), env.new_string(wp.credit)) {
+            if env.call_static_method(
+                cls,
+                "copyAssetArtAsync",
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+                &[(&activity).into(), (&s_id).into(), (&s_title).into(), (&s_credit).into()],
+            ).is_err() {
+                let _ = env.exception_clear();
+            }
         }
     }
 }
@@ -1020,14 +1130,14 @@ fn load_icon_pack_appfilter(_app: &slint::android::AndroidApp, _pack_pkg: &str) 
 }
 
 #[cfg(target_os = "android")]
-fn load_app_icon_image(
+fn load_app_icon_rgba(
     app: &slint::android::AndroidApp,
     item_id: &str,
     pkg: &str,
     app_name: &str,
     icon_pack_pkg: Option<&str>,
     appfilter: Option<&std::collections::HashMap<String, String>>,
-) -> Option<slint::Image> {
+) -> Option<(Vec<u8>, u32)> {
     unsafe {
         let vm_ptr = app.vm_as_ptr() as *mut jni::sys::JavaVM;
         if vm_ptr.is_null() { return None; }
@@ -1198,8 +1308,21 @@ fn load_app_icon_image(
         env.get_byte_array_region(&jbytes, 0, &mut raw_i8).ok()?;
         let raw_pixels: Vec<u8> = raw_i8.into_iter().map(|b| b as u8).collect();
 
-        Some(blur::pixels_to_image(&raw_pixels, size as u32, size as u32))
+        Some((raw_pixels, size as u32))
     }
+}
+
+#[cfg(target_os = "android")]
+fn load_app_icon_image(
+    app: &slint::android::AndroidApp,
+    item_id: &str,
+    pkg: &str,
+    app_name: &str,
+    icon_pack_pkg: Option<&str>,
+    appfilter: Option<&std::collections::HashMap<String, String>>,
+) -> Option<slint::Image> {
+    load_app_icon_rgba(app, item_id, pkg, app_name, icon_pack_pkg, appfilter)
+        .map(|(pixels, sz)| blur::pixels_to_image(&pixels, sz, sz))
 }
 
 #[cfg(not(target_os = "android"))]
@@ -1873,7 +1996,7 @@ fn android_main(app: slint::android::AndroidApp) {
     let main_window = MainWindow::new().expect("Failed to create MainWindow");
     disable_soft_keyboard(&app);
     display4k::enforce_4k_surface(&app, main_window.window(), &display_info);
-    let installed_icon_packs = query_installed_icon_packs(&app);
+    let installed_icon_packs: Vec<(String, String)> = Vec::new();
 
     let mut stock_vector_icons = std::collections::HashMap::new();
     let init_all = main_window.get_all_apps_list();
@@ -1935,12 +2058,15 @@ fn android_main(app: slint::android::AndroidApp) {
         last_live_timestamp: String::new(),
         max_ui_w: display_info.width.max(1920) as u32,
         max_ui_h: display_info.height.max(1080) as u32,
+        app: Some(app.clone()),
+        builtin_wallpaper_image: slint::Image::default(),
         live_wallpaper_image: slint::Image::default(),
         live_preview_image: slint::Image::default(),
         live_title: String::new(),
         live_credit: String::new(),
         data_dir: app.internal_data_path(),
         saved_prefs_sig: std::cell::RefCell::new(String::new()),
+        cached_builtin_idx: std::cell::RefCell::new(None),
         cached_live_ts: std::cell::RefCell::new(String::new()),
         cached_settings_sig: std::cell::RefCell::new(String::new()),
         cached_detail_sig: std::cell::RefCell::new(String::new()),
@@ -1949,8 +2075,71 @@ fn android_main(app: slint::android::AndroidApp) {
         focus_lens_cache: std::cell::RefCell::new(None),
     }));
 
-    populate_installed_apps_into_ui(&main_window, &app);
     load_prefs_and_restore(&main_window, &app, &mut state.borrow_mut());
+
+    // Extract installed TV apps & icon packs off the UI thread right after Frame 1!
+    {
+        let bg_app = app.clone();
+        let bg_window_weak = main_window.as_weak();
+        let mut existing_pkgs = std::collections::HashSet::new();
+        let cur_all = main_window.get_all_apps_list();
+        for i in 0..cur_all.row_count() {
+            if let Some(item) = cur_all.row_data(i) {
+                existing_pkgs.insert(item.pkg.to_string());
+            }
+        }
+        std::thread::spawn(move || {
+            let icon_packs = query_installed_icon_packs(&bg_app);
+            let installed = query_installed_apps(&bg_app);
+            let mut extracted: Vec<(String, String, Option<(Vec<u8>, u32)>)> = Vec::new();
+            for (pkg, label) in installed {
+                if !existing_pkgs.contains(&pkg) {
+                    existing_pkgs.insert(pkg.clone());
+                    let rgba = load_app_icon_rgba(&bg_app, &pkg, &pkg, &label, None, None);
+                    extracted.push((pkg, label, rgba));
+                }
+            }
+            let _ = bg_window_weak.upgrade_in_event_loop(move |win| {
+                let all_model = win.get_all_apps_list();
+                let total = all_model.row_count();
+                let full_model = Rc::new(slint::VecModel::default());
+                let mut existing = std::collections::HashSet::new();
+                for i in 0..total {
+                    if let Some(item) = all_model.row_data(i) {
+                        existing.insert(item.pkg.to_string());
+                        full_model.push(item);
+                    }
+                }
+                let fallback_icon = full_model.row_data(0).map(|i| i.icon).unwrap_or_default();
+                for (pkg, label, rgba_opt) in extracted {
+                    if !existing.contains(&pkg) {
+                        let mut h: u32 = 0;
+                        for b in pkg.bytes() { h = h.wrapping_mul(31).wrapping_add(b as u32); }
+                        let brand_color = slint::Color::from_rgb_u8(
+                            ((h & 0xFF) % 180 + 75) as u8,
+                            (((h >> 8) & 0xFF) % 180 + 75) as u8,
+                            (((h >> 16) & 0xFF) % 180 + 75) as u8,
+                        );
+                        let (is_vec, icon) = match rgba_opt {
+                            Some((px, sz)) => (false, blur::pixels_to_image(&px, sz, sz)),
+                            None => (true, fallback_icon.clone()),
+                        };
+                        full_model.push(AppItem {
+                            id: pkg.clone().into(),
+                            name: label.into(),
+                            pkg: pkg.into(),
+                            icon,
+                            brand_color,
+                            in_dock: false,
+                            is_vector: is_vec,
+                        });
+                    }
+                }
+                win.set_all_apps_list(full_model.into());
+                let _ = icon_packs;
+            });
+        });
+    }
 
     let now_init = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -2039,12 +2228,11 @@ fn android_main(app: slint::android::AndroidApp) {
                 let already_loaded = state_ref.borrow().last_live_timestamp == ts;
                 if already_loaded { return; }
                 let img_path = dir.join("live_wallpaper.jpg");
-                let Ok(bytes) = std::fs::read(&img_path) else { return; };
                 let (max_w, max_h) = {
                     let s = state_ref.borrow();
                     (s.max_ui_w, s.max_ui_h)
                 };
-                let Some((main_img, preview_img)) = decode_live_wallpapers(&bytes, max_w, max_h) else { return; };
+                let Some((main_img, preview_img)) = decode_live_wallpapers(&app_ref, &img_path, max_w, max_h) else { return; };
                 let mut s = state_ref.borrow_mut();
                 s.last_live_timestamp = ts.to_string();
                 s.live_title = lines[0].trim().to_string();
@@ -2281,6 +2469,9 @@ fn android_main(app: slint::android::AndroidApp) {
                                 s.layout_mode = if s.layout_mode == "Dock" { "List" } else { "Dock" };
                             }
                             2 => {
+                                if s.installed_icon_packs.is_empty() {
+                                    s.installed_icon_packs = query_installed_icon_packs(&app_ref);
+                                }
                                 s.current_group = "icons";
                                 s.selected_detail_option = 0;
                                 s.detail_back_text = "‹ Dock & Navigation";
@@ -2343,6 +2534,9 @@ fn android_main(app: slint::android::AndroidApp) {
                                 s.detail_back_text = "‹ Wallpaper, Icons & Typography";
                             }
                             5 => {
+                                if s.installed_icon_packs.is_empty() {
+                                    s.installed_icon_packs = query_installed_icon_packs(&app_ref);
+                                }
                                 s.current_group = "icons";
                                 s.selected_detail_option = 0;
                                 s.detail_back_text = "‹ Wallpaper, Icons & Typography";
@@ -2941,6 +3135,9 @@ fn handle_detail_ok(win: &MainWindow, s: &mut AppState, app: &slint::android::An
                     s.layout_mode = if s.layout_mode == "Dock" { "List" } else { "Dock" };
                 }
                 2 => {
+                    if s.installed_icon_packs.is_empty() {
+                        s.installed_icon_packs = query_installed_icon_packs(app);
+                    }
                     s.current_group = "icons";
                     s.selected_detail_option = 0;
                     s.detail_back_text = "‹ Dock & Navigation";
@@ -3029,6 +3226,9 @@ fn handle_detail_ok(win: &MainWindow, s: &mut AppState, app: &slint::android::An
                     s.detail_back_text = "‹ Wallpaper, Icons & Typography";
                 }
                 5 => {
+                    if s.installed_icon_packs.is_empty() {
+                        s.installed_icon_packs = query_installed_icon_packs(app);
+                    }
                     s.current_group = "icons";
                     s.selected_detail_option = 0;
                     s.detail_back_text = "‹ Wallpaper, Icons & Typography";
@@ -3102,10 +3302,22 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
     win.set_wallpaper_idx(s.wallpaper_idx as i32);
     let use_live = s.wallpaper_source != "Built-in" && s.live_wallpaper_image.size().width > 0;
     win.set_use_live_wallpaper(use_live);
-    if use_live && *s.cached_live_ts.borrow() != s.last_live_timestamp {
-        win.set_live_wallpaper_image(s.live_wallpaper_image.clone());
-        win.set_live_preview_image(s.live_preview_image.clone());
-        *s.cached_live_ts.borrow_mut() = s.last_live_timestamp.clone();
+    if use_live {
+        if *s.cached_live_ts.borrow() != s.last_live_timestamp {
+            win.set_live_wallpaper_image(s.live_wallpaper_image.clone());
+            win.set_live_preview_image(s.live_preview_image.clone());
+            *s.cached_live_ts.borrow_mut() = s.last_live_timestamp.clone();
+        }
+    } else if *s.cached_builtin_idx.borrow() != Some(s.wallpaper_idx) {
+        if s.builtin_wallpaper_image.size().width > 0 && s.cached_builtin_idx.borrow().is_none() {
+            win.set_builtin_wallpaper_image(s.builtin_wallpaper_image.clone());
+        } else {
+            let wp_id = WALLPAPERS[s.wallpaper_idx.min(WALLPAPERS.len() - 1)].id;
+            if let Some(img) = s.app.as_ref().and_then(|a| load_asset_wallpaper(a, wp_id, s.max_ui_w, s.max_ui_h)) {
+                win.set_builtin_wallpaper_image(img);
+            }
+        }
+        *s.cached_builtin_idx.borrow_mut() = Some(s.wallpaper_idx);
     }
     win.set_current_layout(s.layout_mode.into());
     win.set_current_font(s.typography.into());

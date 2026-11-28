@@ -60,12 +60,17 @@ if ls "$JAVA_SRC_DIR"/*.java 1> /dev/null 2>&1; then
     fi
 fi
 
+mkdir -p "$WORK_DIR/apk_root/assets/wallpapers"
+for wp in misty cove forest valley night peaks bridge ridge golden summit goldcoast sydney amber mint alpine; do
+    cp "$DIR/cleanframe-native/ui/assets/wallpapers/${wp}.jpg" "$WORK_DIR/apk_root/assets/wallpapers/${wp}.jpg"
+done
+
 cd "$WORK_DIR/apk_root"
 if ls classes*.dex 1> /dev/null 2>&1; then
-    zip -0 -ur "$WORK_DIR/app-unaligned.apk" lib/ classes*.dex
+    zip -0 -ur "$WORK_DIR/app-unaligned.apk" lib/ assets/ classes*.dex
 else
-    echo "--> Warning: No classes.dex found, packaging lib/ only"
-    zip -0 -ur "$WORK_DIR/app-unaligned.apk" lib/
+    echo "--> Warning: No classes.dex found, packaging lib/ assets/ only"
+    zip -0 -ur "$WORK_DIR/app-unaligned.apk" lib/ assets/
 fi
 
 cd "$DIR"

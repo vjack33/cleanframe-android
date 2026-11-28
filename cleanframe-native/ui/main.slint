@@ -137,6 +137,7 @@ export component MainWindow inherits Window {
     in property <bool> use_live_wallpaper: false;
     in property <image> live_wallpaper_image;
     in property <image> live_preview_image;
+    in property <image> builtin_wallpaper_image;
 
     // HDMI Inputs Shelf
     in property <[HdmiItem]> inputs: [
@@ -257,22 +258,7 @@ export component MainWindow inherits Window {
         width: 100%;
         height: 100%;
         image-fit: cover;
-        source: root.use_live_wallpaper ? root.live_wallpaper_image :
-                (root.wallpaper_idx == 0) ? @image-url("assets/wallpapers/misty.jpg") :
-                (root.wallpaper_idx == 1) ? @image-url("assets/wallpapers/cove.jpg") :
-                (root.wallpaper_idx == 2) ? @image-url("assets/wallpapers/forest.jpg") :
-                (root.wallpaper_idx == 3) ? @image-url("assets/wallpapers/valley.jpg") :
-                (root.wallpaper_idx == 4) ? @image-url("assets/wallpapers/night.jpg") :
-                (root.wallpaper_idx == 5) ? @image-url("assets/wallpapers/peaks.jpg") :
-                (root.wallpaper_idx == 6) ? @image-url("assets/wallpapers/bridge.jpg") :
-                (root.wallpaper_idx == 7) ? @image-url("assets/wallpapers/ridge.jpg") :
-                (root.wallpaper_idx == 8) ? @image-url("assets/wallpapers/golden.jpg") :
-                (root.wallpaper_idx == 9) ? @image-url("assets/wallpapers/summit.jpg") :
-                (root.wallpaper_idx == 10) ? @image-url("assets/wallpapers/goldcoast.jpg") :
-                (root.wallpaper_idx == 11) ? @image-url("assets/wallpapers/sydney.jpg") :
-                (root.wallpaper_idx == 12) ? @image-url("assets/wallpapers/amber.jpg") :
-                (root.wallpaper_idx == 13) ? @image-url("assets/wallpapers/mint.jpg") :
-                @image-url("assets/wallpapers/alpine.jpg");
+        source: root.use_live_wallpaper ? root.live_wallpaper_image : root.builtin_wallpaper_image;
     }
 
     if (root.settings_open || root.all_apps_open): Image {
