@@ -327,12 +327,12 @@ pub fn sdg_squircle(dx: f32, dy: f32, hw: f32, hh: f32, r: f32) -> (f32, f32, f3
 #[inline(always)]
 fn dock_sdf_and_normal(x: f32, y: f32) -> (f32, f32, f32) {
     // 960x540 screen geometry (exact 1:1 Slint viewport coordinates):
-    // Dock is x: 104, y: 338, width: 752, height: 116, radius: 26
+    // Dock is x: 90, y: 374, width: 780, height: 118, radius: 32
     const CX: f32 = 480.0;
-    const CY: f32 = 396.0;
-    const HW: f32 = 376.0;
-    const HH: f32 = 58.0;
-    const CR: f32 = 26.0;
+    const CY: f32 = 433.0;
+    const HW: f32 = 390.0;
+    const HH: f32 = 59.0;
+    const CR: f32 = 32.0;
 
     sdg_squircle(x - CX, y - CY, HW, HH, CR)
 }

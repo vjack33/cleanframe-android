@@ -42,59 +42,14 @@ component LiquidGlassPanel inherits Rectangle {
     in property <bool> show_left_rim: false;
     in property <bool> has_shadow: false;
 
-    // Optical Glass Substrate (liquid-rust pure floating glass, zero muddy drop shadow)
+    // Fast Hardware-Native Translucent Panel (Zero CPU blur / zero texture overdraw)
     Rectangle {
         width: 100%;
         height: 100%;
         border-radius: root.border-radius;
-        clip: true;
-
-        // 1:1 Co-located blurred wallpaper computed dynamically at runtime (Snell refraction + dispersion)
-        Image {
-            x: -root.origin_x;
-            y: -root.origin_y;
-            width: root.scene_width;
-            height: root.scene_height;
-            image-fit: cover;
-            source: root.frost_image;
-        }
-
-        // Pure Translucent Optical Glass Body Tint
-        Rectangle {
-            width: 100%;
-            height: 100%;
-            border-radius: root.border-radius;
-            background: root.glass_tint;
-        }
-
-        // Convex Squircle Meniscus Sheen (Subtle light reflection across upper curved bevel)
-        Rectangle {
-            x: 2px;
-            y: 1px;
-            width: parent.width - 4px;
-            height: parent.height * 0.44;
-            border-radius: root.border-radius - 2px;
-            background: @linear-gradient(180deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.0) 100%);
-        }
-
-        // Specular Lit Top Rim Glint (Directional light from above L=(0,-1))
-        if root.show_specular_hairline: Rectangle {
-            x: 8px;
-            y: 1px;
-            width: parent.width - 16px;
-            height: 1.25px;
-            border-radius: 0.6px;
-            background: @linear-gradient(90deg, rgba(255, 255, 255, 0.0) 0%, rgba(255, 255, 255, 0.65) 50%, rgba(255, 255, 255, 0.0) 100%);
-        }
-
-        // iOS 27 Darkened Perimeter Hairline Burn
-        Rectangle {
-            width: 100%;
-            height: 100%;
-            border-radius: root.border-radius;
-            border-width: 0.75px;
-            border-color: rgba(255, 255, 255, 0.16);
-        }
+        background: root.glass_tint;
+        border-width: root.rim_width;
+        border-color: root.rim_color;
     }
 }
 
@@ -173,124 +128,39 @@ export component MainWindow inherits Window {
     // Active Navigation Zone: "apps" | "inputs" | "util" | "media"
     in property <string> active_zone: "apps";
 
-    // Dynamic Dual-Spring Liquid Morph & Physics (Apple Liquid Glass Model)
-    // Dock Apps Morph (Horizontal)
-    property <length> target_dock_x: root.selected_app * 144px + 6px;
-    property <length> dock_lead_x: target_dock_x;
-    animate dock_lead_x { duration: 190ms; easing: cubic-bezier(0.12, 0.95, 0.35, 1.0); }
-    property <length> dock_trail_x: target_dock_x;
-    animate dock_trail_x { duration: 320ms; easing: cubic-bezier(0.18, 1.55, 0.35, 1.0); }
-    property <length> dock_lead_diff: dock_lead_x - target_dock_x;
-    property <length> dock_trail_diff: dock_trail_x - target_dock_x;
-    property <length> dock_flow_dx: dock_lead_x - dock_trail_x;
-    property <length> dock_flow_abs: (dock_flow_dx > 0px) ? dock_flow_dx : -dock_flow_dx;
-    property <length> dock_overshoot_abs: (dock_trail_diff > 0px) ? dock_trail_diff : -dock_trail_diff;
-    property <length> anim_dock_x: (dock_lead_x + dock_trail_x) * 0.5;
-    property <length> dock_stretch_w: (dock_lead_diff == 0px && dock_trail_diff != 0px) ?
-        (-clamp(dock_overshoot_abs * 0.70, 0px, 14px)) :
-        clamp(dock_flow_abs * 0.52, 0px, 38px);
-    property <length> dock_squash_h: dock_stretch_w * 0.40;
+    // Smooth Slide Animations (Zero jiggle / zero spring overshoot)
+    property <duration> slide_duration: root.opt_reduce_motion ? 0ms : 150ms;
 
-    // List Apps Morph (Vertical)
-    property <length> target_list_y: root.selected_app * 52px;
-    property <length> list_lead_y: target_list_y;
-    animate list_lead_y { duration: 180ms; easing: cubic-bezier(0.12, 0.95, 0.35, 1.0); }
-    property <length> list_trail_y: target_list_y;
-    animate list_trail_y { duration: 300ms; easing: cubic-bezier(0.18, 1.52, 0.35, 1.0); }
-    property <length> list_lead_diff: list_lead_y - target_list_y;
-    property <length> list_trail_diff: list_trail_y - target_list_y;
-    property <length> list_flow_dy: list_lead_y - list_trail_y;
-    property <length> list_flow_abs: (list_flow_dy > 0px) ? list_flow_dy : -list_flow_dy;
-    property <length> list_overshoot_abs: (list_trail_diff > 0px) ? list_trail_diff : -list_trail_diff;
-    property <length> anim_list_y: (list_lead_y + list_trail_y) * 0.5;
-    property <length> list_stretch_h: (list_lead_diff == 0px && list_trail_diff != 0px) ?
-        (-clamp(list_overshoot_abs * 0.65, 0px, 8px)) :
-        clamp(list_flow_abs * 0.45, 0px, 18px);
-    property <length> list_squash_w: list_stretch_h * 0.50;
+    // Dock Apps Slide (Horizontal)
+    property <length> anim_dock_x: root.selected_app * 144px + 6px;
+    animate anim_dock_x { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
-    // HDMI Inputs Tray Morph (Horizontal)
-    property <length> target_hdmi_x: (root.selected_input == 0) ? 5px :
-                                     (root.selected_input == 1) ? 139px :
-                                     (root.selected_input == 2) ? 221px : 303px;
-    property <length> target_hdmi_w: (root.selected_input == 0) ? 130px :
-                                     (root.selected_input == 1) ? 78px :
-                                     (root.selected_input == 2) ? 78px : 84px;
-    property <length> hdmi_lead_x: target_hdmi_x;
-    property <length> hdmi_lead_w: target_hdmi_w;
-    animate hdmi_lead_x, hdmi_lead_w { duration: 180ms; easing: cubic-bezier(0.12, 0.95, 0.35, 1.0); }
-    property <length> hdmi_trail_x: target_hdmi_x;
-    property <length> hdmi_trail_w: target_hdmi_w;
-    animate hdmi_trail_x, hdmi_trail_w { duration: 300ms; easing: cubic-bezier(0.18, 1.52, 0.35, 1.0); }
-    property <length> hdmi_lead_diff: hdmi_lead_x - target_hdmi_x;
-    property <length> hdmi_trail_diff: hdmi_trail_x - target_hdmi_x;
-    property <length> hdmi_flow_dx: hdmi_lead_x - hdmi_trail_x;
-    property <length> hdmi_flow_abs: (hdmi_flow_dx > 0px) ? hdmi_flow_dx : -hdmi_flow_dx;
-    property <length> hdmi_overshoot_abs: (hdmi_trail_diff > 0px) ? hdmi_trail_diff : -hdmi_trail_diff;
-    property <length> anim_hdmi_x: (hdmi_lead_x + hdmi_trail_x) * 0.5;
-    property <length> anim_hdmi_w: (hdmi_lead_w + hdmi_trail_w) * 0.5;
-    property <length> hdmi_stretch_w: (hdmi_lead_diff == 0px && hdmi_trail_diff != 0px) ?
-        (-clamp(hdmi_overshoot_abs * 0.60, 0px, 8px)) :
-        clamp(hdmi_flow_abs * 0.42, 0px, 22px);
-    property <length> hdmi_squash_h: hdmi_stretch_w * 0.38;
+    // List Apps Slide (Vertical)
+    property <length> anim_list_y: root.selected_app * 52px;
+    animate anim_list_y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
-    // Utilities Morph (Horizontal)
-    property <length> target_util_x: (root.selected_util == 0) ? 4px :
-                                     (root.selected_util == 1) ? 94px :
-                                     (root.selected_util == 2) ? 174px : 252px;
-    property <length> target_util_w: (root.selected_util == 0) ? 86px :
-                                     (root.selected_util == 1) ? 76px :
-                                     (root.selected_util == 2) ? 74px : 80px;
-    property <length> util_lead_x: target_util_x;
-    property <length> util_lead_w: target_util_w;
-    animate util_lead_x, util_lead_w { duration: 180ms; easing: cubic-bezier(0.12, 0.95, 0.35, 1.0); }
-    property <length> util_trail_x: target_util_x;
-    property <length> util_trail_w: target_util_w;
-    animate util_trail_x, util_trail_w { duration: 300ms; easing: cubic-bezier(0.18, 1.52, 0.35, 1.0); }
-    property <length> util_lead_diff: util_lead_x - target_util_x;
-    property <length> util_trail_diff: util_trail_x - target_util_x;
-    property <length> util_flow_dx: util_lead_x - util_trail_x;
-    property <length> util_flow_abs: (util_flow_dx > 0px) ? util_flow_dx : -util_flow_dx;
-    property <length> util_overshoot_abs: (util_trail_diff > 0px) ? util_trail_diff : -util_trail_diff;
-    property <length> anim_util_x: (util_lead_x + util_trail_x) * 0.5;
-    property <length> anim_util_w: (util_lead_w + util_trail_w) * 0.5;
-    property <length> util_stretch_w: (util_lead_diff == 0px && util_trail_diff != 0px) ?
-        (-clamp(util_overshoot_abs * 0.60, 0px, 8px)) :
-        clamp(util_flow_abs * 0.42, 0px, 20px);
-    property <length> util_squash_h: util_stretch_w * 0.38;
+    // HDMI Inputs Tray Slide (Horizontal)
+    property <length> anim_hdmi_x: (root.selected_input == 0) ? 5px :
+                                   (root.selected_input == 1) ? 139px :
+                                   (root.selected_input == 2) ? 221px : 303px;
+    property <length> anim_hdmi_w: (root.selected_input == 0) ? 130px :
+                                   (root.selected_input == 1) ? 78px :
+                                   (root.selected_input == 2) ? 78px : 84px;
+    animate anim_hdmi_x, anim_hdmi_w { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
-    // Settings Categories Morph (Level 0, Vertical)
-    property <length> target_setting_y: root.selected_setting * 66px;
-    property <length> setting_lead_y: target_setting_y;
-    animate setting_lead_y { duration: 180ms; easing: cubic-bezier(0.12, 0.95, 0.35, 1.0); }
-    property <length> setting_trail_y: target_setting_y;
-    animate setting_trail_y { duration: 290ms; easing: cubic-bezier(0.18, 1.48, 0.35, 1.0); }
-    property <length> setting_lead_diff: setting_lead_y - target_setting_y;
-    property <length> setting_trail_diff: setting_trail_y - target_setting_y;
-    property <length> setting_flow_dy: setting_lead_y - setting_trail_y;
-    property <length> setting_flow_abs: (setting_flow_dy > 0px) ? setting_flow_dy : -setting_flow_dy;
-    property <length> setting_overshoot_abs: (setting_trail_diff > 0px) ? setting_trail_diff : -setting_trail_diff;
-    property <length> anim_setting_y: (setting_lead_y + setting_trail_y) * 0.5;
-    property <length> setting_stretch_h: (setting_lead_diff == 0px && setting_trail_diff != 0px) ?
-        (-clamp(setting_overshoot_abs * 0.55, 0px, 7px)) :
-        clamp(setting_flow_abs * 0.40, 0px, 16px);
-    property <length> setting_squash_w: setting_stretch_h * 0.55;
+    // Utilities Slide
+    property <length> anim_util_x: (root.current_layout == "List") ? (root.selected_util * 32px) :
+                                   (4px + root.selected_util * 39px);
+    property <length> anim_util_w: (root.current_layout == "List") ? 180px : 38px;
+    animate anim_util_x, anim_util_w { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
-    // Settings Detail Morph (Level 1, Vertical)
-    property <length> target_detail_y: (root.selected_detail_option * 44px) - ((root.selected_detail_option > 5) ? (root.selected_detail_option - 5) * 44px : 0px);
-    property <length> detail_lead_y: target_detail_y;
-    animate detail_lead_y { duration: 180ms; easing: cubic-bezier(0.12, 0.95, 0.35, 1.0); }
-    property <length> detail_trail_y: target_detail_y;
-    animate detail_trail_y { duration: 290ms; easing: cubic-bezier(0.18, 1.48, 0.35, 1.0); }
-    property <length> detail_lead_diff: detail_lead_y - target_detail_y;
-    property <length> detail_trail_diff: detail_trail_y - target_detail_y;
-    property <length> detail_flow_dy: detail_lead_y - detail_trail_y;
-    property <length> detail_flow_abs: (detail_flow_dy > 0px) ? detail_flow_dy : -detail_flow_dy;
-    property <length> detail_overshoot_abs: (detail_trail_diff > 0px) ? detail_trail_diff : -detail_trail_diff;
-    property <length> anim_detail_y: (detail_lead_y + detail_trail_y) * 0.5;
-    property <length> detail_stretch_h: (detail_lead_diff == 0px && detail_trail_diff != 0px) ?
-        (-clamp(detail_overshoot_abs * 0.55, 0px, 7px)) :
-        clamp(detail_flow_abs * 0.40, 0px, 16px);
-    property <length> detail_squash_w: detail_stretch_h * 0.55;
+    // Settings Categories Slide (Level 0, Vertical)
+    property <length> anim_setting_y: root.selected_setting * 66px;
+    animate anim_setting_y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    // Settings Detail Slide (Level 1, Vertical)
+    property <length> anim_detail_y: (root.selected_detail_option * 44px) - ((root.selected_detail_option > 5) ? (root.selected_detail_option - 5) * 44px : 0px);
+    animate anim_detail_y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
     // Now Playing State (Default false, matches webview on TV when no media active)
     in property <bool> now_playing_visible: false;
@@ -337,9 +207,9 @@ export component MainWindow inherits Window {
 
     // 4 Primary Nested Settings Categories
     in property <[SettingItem]> settings_list: [
-        { id: "dock_nav", label: "Dock & Navigation", value: "Focus Item · Dock Settings" },
+        { id: "dock_nav", label: "Dock & Navigation", value: "Focus Style · Layout · Icon Pack" },
         { id: "wallpaper_type", label: "Wallpaper, Icons & Typography", value: "15 Landscapes · Icons · 3 Fonts" },
-        { id: "visual_effects", label: "Visual Effects & Accessibility", value: "Dark Mode · Physics · Liquid" },
+        { id: "visual_effects", label: "Accessibility & Display", value: "Dark Mode · Contrast · Reduce Motion" },
         { id: "system_inputs", label: "System & Inputs", value: "HDMI Sources · Apps · TV Settings" }
     ];
 
@@ -423,24 +293,23 @@ export component MainWindow inherits Window {
         }
     }
 
-    // 2. CLOCK & FOCUSED ITEM CAPTION
-    // In DOCK layout: positioned at Top-Left (matching real_tv_webview_restored.png)
-    // In LIST layout: positioned at Top-Right (matching list layout design)
+    // 2. CLOCK & AMBIENT HEADER (tvOS 26 Style)
     if (!root.settings_open && !root.art_mode && !root.all_apps_open): Rectangle {
         width: 100%;
         height: 100%;
 
         Text {
             x: (root.current_layout == "Dock") ? 56px : (root.width - self.width - 56px);
-            y: 36px;
+            y: (root.current_layout == "Dock") ? 30px : 36px;
             text: root.clock_text;
             font-size: 46px;
-            font-weight: 500;
+            font-weight: (root.current_layout == "Dock") ? 600 : 500;
+            letter-spacing: -1px;
             color: #ffffff;
         }
 
-        Text {
-            x: (root.current_layout == "Dock") ? 56px : (root.width - self.width - 56px);
+        if (root.current_layout == "List"): Text {
+            x: root.width - self.width - 56px;
             y: 92px;
             text: root.focused_caption;
             font-size: 19px;
@@ -464,61 +333,34 @@ export component MainWindow inherits Window {
             height: 440px;
 
             // Liquid Frosted Glass Selection Capsule (Morphing & Jiggling - Pure Liquid Lens)
+            // Focus Lens (List mode row highlight)
             if (root.current_focus_style == "Glass Plate"): Rectangle {
-                x: root.list_squash_w * 0.5;
-                y: root.anim_list_y - root.list_stretch_h * 0.5;
-                width: 260px - root.list_squash_w;
-                height: 48px + root.list_stretch_h;
-                border-radius: (48px + root.list_stretch_h) / 2;
-                clip: true;
+                x: 0px;
+                y: root.anim_list_y;
+                width: 260px;
+                height: 48px;
+                border-radius: 24px;
                 opacity: (root.active_zone == "apps") ? 1.0 : 0.0;
+                background: rgba(255, 255, 255, 0.18);
+                border-width: 1.5px;
+                border-color: rgba(255, 255, 255, 0.85);
 
-                animate opacity { duration: 160ms; easing: ease-out; }
-
-                // 1. Co-located Optical Refracted Wallpaper
-                Image {
-                    x: -(56px + root.list_squash_w * 0.5);
-                    y: -(74px + root.anim_list_y - root.list_stretch_h * 0.5);
-                    width: root.width;
-                    height: root.height;
-                    image-fit: cover;
-                    source: root.dynamic_frost_image;
-                }
-
-                // 2. Optical Glass Liquid Lens Texture with Refractive Edge & Specular Rim
-                Image {
-                    width: 100%;
-                    height: 100%;
-                    source: root.focus_list_lens_image;
-                }
+                animate opacity { duration: 120ms; easing: ease-out; }
             }
 
-            // Liquid Frosted Glass Round Focus Lens (List mode circular icon highlight)
+            // Round Focus Lens (List mode circular icon highlight)
             if (root.current_focus_style == "Round"): Rectangle {
                 x: 4px;
-                y: root.anim_list_y + 2px - root.list_stretch_h * 0.5;
+                y: root.anim_list_y + 2px;
                 width: 44px;
-                height: 44px + root.list_stretch_h;
-                border-radius: (44px + root.list_stretch_h) / 2;
-                clip: true;
+                height: 44px;
+                border-radius: 22px;
                 opacity: (root.active_zone == "apps") ? 1.0 : 0.0;
+                background: rgba(255, 255, 255, 0.18);
+                border-width: 1.5px;
+                border-color: rgba(255, 255, 255, 0.85);
 
-                animate opacity { duration: 160ms; easing: ease-out; }
-
-                Image {
-                    x: -(56px + 4px);
-                    y: -(74px + root.anim_list_y + 2px - root.list_stretch_h * 0.5);
-                    width: root.width;
-                    height: root.height;
-                    image-fit: cover;
-                    source: root.dynamic_frost_image;
-                }
-
-                Image {
-                    width: 100%;
-                    height: 100%;
-                    source: root.round_focus_lens_image;
-                }
+                animate opacity { duration: 120ms; easing: ease-out; }
             }
 
             for app[i] in root.apps: Rectangle {
@@ -578,23 +420,23 @@ export component MainWindow inherits Window {
         }
 
         // ==========================================
-        // --- DOCK LAYOUT (Liquid Frosted Glass) ---
+        // --- DOCK LAYOUT (Apple tvOS 26 Home Dock) ---
         // ==========================================
-        // 960x540 geometry: width: 752px, height: 116px, y: 338px
+        // 960x540 geometry: width: 780px, height: 118px, y: 374px
         if root.current_layout == "Dock": Rectangle {
-            x: (root.width - 752px) / 2;
-            y: 338px;
-            width: 752px;
-            height: 116px;
+            x: (root.width - 780px) / 2;
+            y: 374px;
+            width: 780px;
+            height: 118px;
 
             // Liquid Glass Backdrop Mat
             LiquidGlassPanel {
                 width: 100%;
                 height: 100%;
-                border-radius: 26px;
+                border-radius: 32px;
                 frost_image: root.dock_frost_image;
-                origin_x: (root.width - 752px) / 2;
-                origin_y: 338px;
+                origin_x: (root.width - 780px) / 2;
+                origin_y: 374px;
                 glass_tint: (root.current_material == "Tinted") ?
                     @linear-gradient(155deg, rgba(255, 255, 255, 0.28) 0%, rgba(0, 136, 255, 0.25) 25%, rgba(0, 68, 160, 0.45) 70%, rgba(6, 12, 24, 0.65) 100%) :
                     (root.current_material == "Obsidian Tint") ?
@@ -614,11 +456,11 @@ export component MainWindow inherits Window {
                 show_left_rim: true;
             }
 
-            // Sliding Carousel Track
+            // Sliding Carousel Track (5 visible tvOS squircle tiles)
             Rectangle {
-                x: 8px;
-                y: 8px;
-                width: 736px;
+                x: 30px;
+                y: 9px;
+                width: 720px;
                 height: 100px;
                 clip: true;
 
@@ -628,41 +470,21 @@ export component MainWindow inherits Window {
                     width: max(1152px, root.apps.length * 144px);
                     height: 100px;
 
-                    animate x { duration: 280ms; easing: cubic-bezier(0.25, 1.25, 0.5, 1.0); }
+                    animate x { duration: 140ms; easing: ease-out; }
 
-                    // Liquid Glass Droplet Focus Container (Glass Plate - matching liquid-rust)
-                    if (root.current_focus_style == "Glass Plate"): Rectangle {
-                        x: root.anim_dock_x - root.dock_stretch_w * 0.5;
-                        y: 4px + root.dock_squash_h * 0.5;
-                        width: 132px + root.dock_stretch_w;
-                        height: 92px - root.dock_squash_h;
-                        opacity: (root.active_zone == "apps") ? 1.0 : 0.0;
-
-                        animate opacity { duration: 160ms; easing: ease-out; }
-
-                        Image {
-                            width: 100%;
-                            height: 100%;
-                            source: root.focus_lens_image;
-                        }
-                    }
-
-                    // Liquid Glass Circular Focus Container (Round Lens)
+                    // Circular Focus Container (Round Lens)
                     if (root.current_focus_style == "Round"): Rectangle {
-                        x: root.anim_dock_x + (132px - 92px) * 0.5 - root.dock_stretch_w * 0.25;
-                        y: 4px + root.dock_squash_h * 0.25;
-                        width: 92px + root.dock_stretch_w * 0.5;
-                        height: 92px - root.dock_squash_h * 0.5;
-                        border-radius: (92px - root.dock_squash_h * 0.5) / 2;
+                        x: root.anim_dock_x + (132px - 92px) * 0.5;
+                        y: 4px;
+                        width: 92px;
+                        height: 92px;
+                        border-radius: 46px;
                         opacity: (root.active_zone == "apps") ? 1.0 : 0.0;
+                        background: rgba(255, 255, 255, 0.18);
+                        border-width: 2px;
+                        border-color: rgba(255, 255, 255, 0.90);
 
-                        animate opacity { duration: 160ms; easing: ease-out; }
-
-                        Image {
-                            width: 100%;
-                            height: 100%;
-                            source: root.round_focus_lens_image;
-                        }
+                        animate opacity { duration: 110ms; easing: ease-out; }
                     }
 
                     for app[i] in root.apps: Rectangle {
@@ -670,56 +492,50 @@ export component MainWindow inherits Window {
                         y: 0px;
                         width: 144px;
                         height: 100px;
-                        border-radius: 16px;
 
-                        // App Brand Icon
-                        if (!root.is_custom_icon_pack): Image {
-                            x: (parent.width - self.width) / 2;
-                            y: (root.active_zone == "apps" && root.selected_app == i) ?
-                                (root.current_focus_style == "Minimal Type" ? 14px : (root.current_focus_style == "Round" ? 16px : 18px)) : 20px;
-                            width: (root.active_zone == "apps" && root.selected_app == i) ?
-                                (root.current_focus_style == "Minimal Type" ? 40px : (root.current_focus_style == "Round" ? 36px : 34px)) : 30px;
-                            height: (root.active_zone == "apps" && root.selected_app == i) ?
-                                (root.current_focus_style == "Minimal Type" ? 40px : (root.current_focus_style == "Round" ? 36px : 34px)) : 30px;
-                            image-fit: contain;
-                            source: app.icon;
-                            colorize: (root.current_icon_pack == "Full Color") ?
-                                app.brand_color :
-                                ((root.active_zone == "apps" && root.selected_app == i) ? #ffffff :
-                                (root.current_focus_style == "Minimal Type" ? rgba(255, 255, 255, 0.75) : rgba(255, 255, 255, 0.90)));
+                        // tvOS Rounded-Rectangle App Tile (Squircle)
+                        Rectangle {
+                            property <bool> is_focused: (root.active_zone == "apps" && root.selected_app == i);
+                            x: is_focused ? 1px : 6px;
+                            y: is_focused ? 3px : 8px;
+                            width: is_focused ? 142px : 132px;
+                            height: is_focused ? 94px : 84px;
+                            border-radius: 18px;
+                            background: is_focused ?
+                                @linear-gradient(155deg, rgba(255, 255, 255, 0.20) 0%, rgba(20, 26, 36, 0.64) 100%) :
+                                @linear-gradient(155deg, rgba(255, 255, 255, 0.08) 0%, rgba(12, 16, 24, 0.62) 100%);
+                            border-width: (is_focused && root.current_focus_style == "Glass Plate") ? 2px : 1px;
+                            border-color: (is_focused && root.current_focus_style == "Glass Plate") ?
+                                rgba(255, 255, 255, 0.92) :
+                                rgba(255, 255, 255, 0.14);
 
-                            animate y, width, height { duration: 250ms; easing: cubic-bezier(0.34, 1.45, 0.64, 1.0); }
-                        }
-                        if (root.is_custom_icon_pack): Image {
-                            x: (parent.width - self.width) / 2;
-                            y: (root.active_zone == "apps" && root.selected_app == i) ?
-                                (root.current_focus_style == "Minimal Type" ? 14px : (root.current_focus_style == "Round" ? 16px : 18px)) : 20px;
-                            width: (root.active_zone == "apps" && root.selected_app == i) ?
-                                (root.current_focus_style == "Minimal Type" ? 40px : (root.current_focus_style == "Round" ? 36px : 34px)) : 30px;
-                            height: (root.active_zone == "apps" && root.selected_app == i) ?
-                                (root.current_focus_style == "Minimal Type" ? 40px : (root.current_focus_style == "Round" ? 36px : 34px)) : 30px;
-                            image-fit: contain;
-                            source: app.icon;
+                            animate x, y, width, height { duration: 130ms; easing: ease-out; }
 
-                            animate y, width, height { duration: 250ms; easing: cubic-bezier(0.34, 1.45, 0.64, 1.0); }
-                        }
+                            // App Brand Icon centered inside tvOS Tile
+                            if (!root.is_custom_icon_pack): Image {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                width: is_focused ? 48px : 40px;
+                                height: is_focused ? 48px : 40px;
+                                image-fit: contain;
+                                source: app.icon;
+                                colorize: (root.current_icon_pack == "Full Color") ?
+                                    app.brand_color :
+                                    (is_focused ? #ffffff : rgba(255, 255, 255, 0.85));
 
-                        // App Label
-                        Text {
-                            x: 4px;
-                            y: (root.active_zone == "apps" && root.selected_app == i && root.current_focus_style == "Minimal Type") ? 64px : (root.current_focus_style == "Round" ? 59px : 62px);
-                            width: parent.width - 8px;
-                            horizontal-alignment: center;
-                            text: app.name;
-                            font-size: (root.active_zone == "apps" && root.selected_app == i) ?
-                                (root.current_focus_style == "Minimal Type" ? 14px : (root.current_focus_style == "Round" ? 12px : 13px)) : 12px;
-                            font-weight: (root.active_zone == "apps" && root.selected_app == i) ? 700 : 500;
-                            color: (root.active_zone == "apps" && root.selected_app == i) ?
-                                #ffffff :
-                                (root.current_focus_style == "Minimal Type" ? rgba(255, 255, 255, 0.75) : rgba(255, 255, 255, 0.92));
-                            overflow: elide;
+                                animate width, height { duration: 130ms; easing: ease-out; }
+                            }
+                            if (root.is_custom_icon_pack): Image {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                width: is_focused ? 48px : 40px;
+                                height: is_focused ? 48px : 40px;
+                                image-fit: contain;
+                                opacity: is_focused ? 1.0 : 0.88;
+                                source: app.icon;
 
-                            animate y { duration: 250ms; easing: cubic-bezier(0.34, 1.45, 0.64, 1.0); }
+                                animate width, height, opacity { duration: 130ms; easing: ease-out; }
+                            }
                         }
 
                         TouchArea {
@@ -733,16 +549,33 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+
+            // Focused App Name cleanly centered below the tvOS Dock
+            if (root.active_zone == "apps" && root.selected_app >= 0 && root.selected_app < root.apps.length): Text {
+                x: 0px;
+                y: 126px;
+                width: parent.width;
+                horizontal-alignment: center;
+                text: root.apps[root.selected_app].name;
+                font-size: 15px;
+                font-weight: 600;
+                color: #ffffff;
+            }
         }
 
         // ==========================================
         // --- HDMI INPUTS CAPSULE TRAY ---
+        // (In Dock mode: tucked neatly beside the Clock; expands on focus)
         // ==========================================
         Rectangle {
-            x: (root.current_layout == "List") ? 530px : (root.width - 392px) / 2;
-            y: (root.current_layout == "List") ? 330px : 294px;
-            width: 392px;
+            property <bool> expanded: (root.current_layout == "List" || root.active_zone == "inputs");
+            x: (root.current_layout == "List") ? 530px : 182px;
+            y: (root.current_layout == "List") ? 330px : 40px;
+            width: expanded ? 392px : 138px;
             height: 32px;
+            clip: true;
+
+            animate width { duration: 240ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
             // Glass Capsule Tray Body
             LiquidGlassPanel {
@@ -750,8 +583,8 @@ export component MainWindow inherits Window {
                 height: 100%;
                 border-radius: 16px;
                 frost_image: root.dynamic_frost_image;
-                origin_x: (root.current_layout == "List") ? 530px : (root.width - 392px) / 2;
-                origin_y: (root.current_layout == "List") ? 330px : 294px;
+                origin_x: (root.current_layout == "List") ? 530px : 182px;
+                origin_y: (root.current_layout == "List") ? 330px : 40px;
                 glass_tint: (root.current_material == "Tinted") ?
                     @linear-gradient(165deg, rgba(255, 255, 255, 0.28) 0%, rgba(0, 136, 255, 0.25) 30%, rgba(0, 68, 160, 0.55) 100%) :
                     (root.current_material == "Obsidian Tint") ?
@@ -767,58 +600,61 @@ export component MainWindow inherits Window {
                 show_left_rim: false;
             }
 
-            // Liquid Glass Selection Pill (Morphing & Jiggling - Pure Liquid Lens)
-            Rectangle {
-                x: root.anim_hdmi_x - root.hdmi_stretch_w * 0.5;
-                y: 3px + root.hdmi_squash_h * 0.5;
-                width: root.anim_hdmi_w + root.hdmi_stretch_w;
-                height: 26px - root.hdmi_squash_h;
-                border-radius: (26px - root.hdmi_squash_h) / 2;
-                clip: true;
-                opacity: (root.active_zone == "inputs") ? 1.0 : 0.0;
+            // Compact Active Input Pill when not focused (Dock mode)
+            if (!expanded && root.selected_input >= 0 && root.selected_input < root.inputs.length): Rectangle {
+                width: 138px;
+                height: 32px;
 
-                animate opacity { duration: 160ms; easing: ease-out; }
-
-                // 1. Co-located Optical Refracted Wallpaper
-                Image {
-                    x: -(((root.current_layout == "List") ? 530px : (root.width - 392px) / 2) + (root.anim_hdmi_x - root.hdmi_stretch_w * 0.5));
-                    y: -(((root.current_layout == "List") ? 330px : 294px) + 3px + root.hdmi_squash_h * 0.5);
-                    width: root.width;
-                    height: root.height;
-                    image-fit: cover;
-                    source: root.dynamic_frost_image;
+                Rectangle {
+                    x: 12px;
+                    y: 12px;
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: root.inputs[root.selected_input].connected ? #34C759 : rgba(255, 255, 255, 0.45);
                 }
 
-                // 2. Optical Glass Tone Lift (Pure Clear Glass, NO Color Tint)
-                Rectangle {
+                Text {
+                    x: 26px;
+                    y: 0px;
+                    width: 102px;
+                    height: 32px;
+                    vertical-alignment: center;
+                    text: root.inputs[root.selected_input].label;
+                    font-size: 12px;
+                    font-weight: 500;
+                    color: rgba(255, 255, 255, 0.94);
+                    overflow: elide;
+                }
+
+                TouchArea {
                     width: 100%;
                     height: 100%;
-                    background: rgba(255, 255, 255, 0.02);
-                }
-
-                // 3. Convex Sheen
-                Rectangle {
-                    x: 3px;
-                    y: 1px;
-                    width: parent.width - 6px;
-                    height: parent.height * 0.45;
-                    border-radius: parent.border-radius - 1px;
-                    background: @linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.0) 100%);
-                }
-
-                // 4. Specular Hairline Glint (no painted perimeter stroke border)
-                Rectangle {
-                    x: 6px;
-                    y: 1px;
-                    width: parent.width - 12px;
-                    height: 1px;
-                    border-radius: 0.5px;
-                    background: @linear-gradient(90deg, rgba(255, 255, 255, 0.0) 0%, rgba(255, 255, 255, 0.35) 50%, rgba(255, 255, 255, 0.0) 100%);
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.input_clicked(root.selected_input);
+                    }
                 }
             }
 
-            // Segments inside the tray
+            // Fast Selection Pill
+            if (expanded): Rectangle {
+                x: root.anim_hdmi_x;
+                y: 3px;
+                width: root.anim_hdmi_w;
+                height: 26px;
+                border-radius: 13px;
+                opacity: (root.active_zone == "inputs") ? 1.0 : 0.0;
+                background: rgba(255, 255, 255, 0.22);
+                border-width: 1px;
+                border-color: rgba(255, 255, 255, 0.60);
+
+                animate opacity { duration: 120ms; easing: ease-out; }
+            }
+
+            // Segments inside the tray (shown when expanded)
             for hdmi[h_idx] in root.inputs: Rectangle {
+                visible: expanded;
                 x: (h_idx == 0) ? 5px :
                    (h_idx == 1) ? 139px :
                    (h_idx == 2) ? 221px : 303px;
@@ -950,121 +786,55 @@ export component MainWindow inherits Window {
             }
         }
 
-        // Dock mode: Top-Right Floating Glass Island Capsule
+        // Dock mode: Top-Right Separate Circular Control Center Buttons (tvOS 26 Style)
         if root.current_layout == "Dock": Rectangle {
-            x: root.width - 396px;
+            x: root.width - 190px - 56px;
             y: 36px;
-            width: 340px;
-            height: 32px;
-
-            // Glass Island Body
-            LiquidGlassPanel {
-                width: 100%;
-                height: 100%;
-                border-radius: 16px;
-                frost_image: root.dynamic_frost_image;
-                origin_x: root.width - 396px;
-                origin_y: 36px;
-                glass_tint: (root.current_material == "Tinted") ?
-                    @linear-gradient(165deg, rgba(255, 255, 255, 0.28) 0%, rgba(0, 136, 255, 0.25) 30%, rgba(0, 68, 160, 0.55) 100%) :
-                    (root.current_material == "Obsidian Tint") ?
-                    @linear-gradient(165deg, rgba(255, 255, 255, 0.12) 0%, rgba(10, 14, 20, 0.78) 100%) :
-                    (root.current_material == "Frost") ?
-                    @linear-gradient(165deg, rgba(255, 255, 255, 0.28) 0%, rgba(20, 26, 34, 0.55) 30%, rgba(12, 16, 22, 0.68) 100%) :
-                    (root.current_material == "Clear") ?
-                    @linear-gradient(165deg, rgba(255, 255, 255, 0.10) 0%, rgba(12, 16, 22, 0.35) 100%) :
-                    @linear-gradient(165deg, rgba(255, 255, 255, 0.22) 0%, rgba(16, 20, 28, 0.58) 100%);
-                rim_color: rgba(255, 255, 255, 0.32);
-                rim_width: 1px;
-                show_specular_hairline: true;
-                show_left_rim: false;
-            }
-
-            // Liquid Glass Selection Pill (Morphing & Jiggling - Pure Liquid Lens)
-            Rectangle {
-                x: root.anim_util_x - root.util_stretch_w * 0.5;
-                y: 3px + root.util_squash_h * 0.5;
-                width: root.anim_util_w + root.util_stretch_w;
-                height: 26px - root.util_squash_h;
-                border-radius: (26px - root.util_squash_h) / 2;
-                clip: true;
-                opacity: (root.active_zone == "util") ? 1.0 : 0.0;
-
-                animate opacity { duration: 160ms; easing: ease-out; }
-
-                // 1. Co-located Optical Refracted Wallpaper
-                Image {
-                    x: -((root.width - 396px) + (root.anim_util_x - root.util_stretch_w * 0.5));
-                    y: -(39px + root.util_squash_h * 0.5);
-                    width: root.width;
-                    height: root.height;
-                    image-fit: cover;
-                    source: root.dynamic_frost_image;
-                }
-
-                // 2. Optical Glass Tone Lift (Pure Clear Glass, NO Color Tint)
-                Rectangle {
-                    width: 100%;
-                    height: 100%;
-                    background: rgba(255, 255, 255, 0.02);
-                }
-
-                // 3. Convex Sheen
-                Rectangle {
-                    x: 3px;
-                    y: 1px;
-                    width: parent.width - 6px;
-                    height: parent.height * 0.45;
-                    border-radius: parent.border-radius - 1px;
-                    background: @linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.0) 100%);
-                }
-
-                // 4. Specular Hairline Glint (no painted perimeter stroke border)
-                Rectangle {
-                    x: 6px;
-                    y: 1px;
-                    width: parent.width - 12px;
-                    height: 1px;
-                    border-radius: 0.5px;
-                    background: @linear-gradient(90deg, rgba(255, 255, 255, 0.0) 0%, rgba(255, 255, 255, 0.35) 50%, rgba(255, 255, 255, 0.0) 100%);
-                }
-            }
+            width: 190px;
+            height: 60px;
 
             for u[u_idx] in root.utils: Rectangle {
-                x: (u_idx == 0) ? 4px :
-                   (u_idx == 1) ? 94px :
-                   (u_idx == 2) ? 174px : 252px;
-                y: 3px;
-                width: (u_idx == 0) ? 86px :
-                       (u_idx == 1) ? 76px :
-                       (u_idx == 2) ? 74px : 80px;
-                height: 26px;
-                border-radius: 13px;
+                property <bool> is_focused: (root.active_zone == "util" && root.selected_util == u_idx);
+                x: u_idx * 50px;
+                y: 0px;
+                width: 40px;
+                height: 40px;
+
+                LiquidGlassPanel {
+                    width: 100%;
+                    height: 100%;
+                    border-radius: 20px;
+                    frost_image: root.dynamic_frost_image;
+                    origin_x: (root.width - 190px - 56px) + u_idx * 50px;
+                    origin_y: 36px;
+                    glass_tint: is_focused ?
+                        @linear-gradient(155deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.14) 100%) :
+                        (root.current_material == "Tinted") ?
+                        @linear-gradient(165deg, rgba(255, 255, 255, 0.28) 0%, rgba(0, 136, 255, 0.25) 30%, rgba(0, 68, 160, 0.55) 100%) :
+                        (root.current_material == "Obsidian Tint") ?
+                        @linear-gradient(165deg, rgba(255, 255, 255, 0.12) 0%, rgba(10, 14, 20, 0.78) 100%) :
+                        (root.current_material == "Clear") ?
+                        @linear-gradient(165deg, rgba(255, 255, 255, 0.12) 0%, rgba(12, 16, 22, 0.32) 100%) :
+                        @linear-gradient(165deg, rgba(255, 255, 255, 0.22) 0%, rgba(16, 20, 28, 0.56) 100%);
+                    rim_color: is_focused ? rgba(255, 255, 255, 0.90) : rgba(255, 255, 255, 0.32);
+                    rim_width: is_focused ? 1.5px : 1px;
+                    show_specular_hairline: true;
+                    show_left_rim: false;
+                }
 
                 Image {
-                    x: 8px;
-                    y: (parent.height - 14px) / 2;
-                    width: 14px;
-                    height: 14px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: is_focused ? 18px : 16px;
+                    height: is_focused ? 18px : 16px;
                     image-fit: contain;
                     source: (u_idx == 0) ? @image-url("assets/icons/art.svg") :
                             (u_idx == 1) ? @image-url("assets/icons/apps.svg") :
                             (u_idx == 2) ? @image-url("assets/icons/livetv.svg") :
                             @image-url("assets/icons/settings.svg");
-                    colorize: (root.active_zone == "util" && root.selected_util == u_idx) ? #ffffff : rgba(246, 241, 231, 0.90);
+                    colorize: is_focused ? #ffffff : rgba(255, 255, 255, 0.88);
 
-                    animate y, width, height { duration: 220ms; easing: cubic-bezier(0.34, 1.45, 0.64, 1.0); }
-                }
-
-                Text {
-                    x: 26px;
-                    y: 0px;
-                    height: parent.height;
-                    vertical-alignment: center;
-                    text: u;
-                    font-size: 11px;
-                    font-weight: (root.active_zone == "util" && root.selected_util == u_idx) ? 600 : 500;
-                    color: (root.active_zone == "util" && root.selected_util == u_idx) ? #ffffff : #f6f1e7;
+                    animate width, height { duration: 200ms; easing: cubic-bezier(0.34, 1.45, 0.64, 1.0); }
                 }
 
                 TouchArea {
@@ -1075,6 +845,18 @@ export component MainWindow inherits Window {
                         root.util_clicked(u_idx);
                     }
                 }
+            }
+
+            // Floating active label caption under the focused Control Center button
+            if (root.active_zone == "util" && root.selected_util >= 0 && root.selected_util < root.utils.length): Text {
+                x: 0px;
+                y: 46px;
+                width: parent.width;
+                horizontal-alignment: right;
+                text: root.utils[root.selected_util];
+                font-size: 12px;
+                font-weight: 600;
+                color: rgba(255, 255, 255, 0.94);
             }
         }
 
@@ -1236,29 +1018,23 @@ export component MainWindow inherits Window {
     }
 
     // ==========================================
-    // 5. MODAL SETTINGS SHEET (Side-by-Side with Live Dashboard Preview)
+    // 5. MODAL SETTINGS SHEET (Apple tvOS 26 Settings)
     // ==========================================
     if root.settings_open: Rectangle {
         width: 100%;
         height: 100%;
-        background: rgba(6, 10, 14, 0.45);
+        background: rgba(6, 8, 12, 0.78);
 
-        // LEFT COLUMN: SETTINGS CONTROLS (Width 400px)
+        // LEFT COLUMN: SETTINGS CONTROLS (Width 408px)
         Rectangle {
-            x: 44px;
+            x: 40px;
             y: 28px;
-            width: 400px;
+            width: 408px;
             height: 484px;
-
-            LiquidGlassPanel {
-                width: 100%;
-                height: 100%;
-                border-radius: 20px;
-                frost_image: root.dynamic_frost_image;
-                origin_x: 44px;
-                origin_y: 28px;
-                glass_tint: @linear-gradient(155deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.05) 30%, rgba(14, 18, 24, 0.70) 60%, rgba(8, 12, 16, 0.88) 100%);
-            }
+            border-radius: 26px;
+            background: rgba(22, 26, 34, 0.96);
+            border-width: 1px;
+            border-color: rgba(255, 255, 255, 0.14);
 
             // LEVEL 0: SETTINGS OVERVIEW LIST
             if !root.settings_detail: Rectangle {
@@ -1270,97 +1046,60 @@ export component MainWindow inherits Window {
                     x: 24px;
                     y: 20px;
                     text: "Settings";
-                    font-size: 24px;
-                    font-weight: 600;
+                    font-size: 26px;
+                    font-weight: 700;
+                    letter-spacing: -0.5px;
                     color: #ffffff;
                 }
 
                 // Clock Chip in Top-Right
                 Rectangle {
                     x: parent.width - 92px;
-                    y: 20px;
+                    y: 22px;
                     width: 68px;
-                    height: 24px;
-                    border-radius: 12px;
-                    background: rgba(255, 255, 255, 0.12);
+                    height: 26px;
+                    border-radius: 13px;
+                    background: rgba(255, 255, 255, 0.10);
 
                     Text {
-                        x: 0px;
-                        y: 4px;
-                        width: parent.width;
+                        width: 100%;
+                        height: 100%;
+                        vertical-alignment: center;
                         horizontal-alignment: center;
                         text: root.clock_text;
                         font-size: 13px;
-                        font-weight: 500;
+                        font-weight: 600;
                         color: #ffffff;
                     }
                 }
 
-                // 10 Settings Categories List (Scrollable window)
+                // Settings Categories List
                 Rectangle {
                     x: 16px;
-                    y: 56px;
+                    y: 62px;
                     width: parent.width - 32px;
-                    height: 384px;
+                    height: 378px;
                     clip: true;
 
-                    // Liquid Glass Selection Plate (Morphing & Jiggling - Pure Liquid Lens)
+                    // tvOS 26 Crisp White Selection Pill
                     Rectangle {
-                        x: root.setting_squash_w * 0.5;
-                        y: root.anim_setting_y - root.setting_stretch_h * 0.5;
-                        width: parent.width - root.setting_squash_w;
-                        height: 58px + root.setting_stretch_h;
-                        border-radius: 14px;
-                        clip: true;
-
-                        // 1. Co-located Optical Refracted Wallpaper
-                        Image {
-                            x: -(60px + root.setting_squash_w * 0.5);
-                            y: -(84px + root.anim_setting_y - root.setting_stretch_h * 0.5);
-                            width: root.width;
-                            height: root.height;
-                            image-fit: cover;
-                            source: root.dynamic_frost_image;
-                        }
-
-                        // 2. Optical Glass Tone Lift (Pure Clear Glass, NO milky tint)
-                        Rectangle {
-                            width: 100%;
-                            height: 100%;
-                            background: rgba(255, 255, 255, 0.12);
-                        }
-
-                        // 3. Convex Top Specular Sheen
-                        Rectangle {
-                            x: 4px;
-                            y: 1px;
-                            width: parent.width - 8px;
-                            height: parent.height * 0.45;
-                            border-radius: 12px;
-                            background: @linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.0) 100%);
-                        }
-
-                        // 4. Specular Hairline Glint (zero stroke border)
-                        Rectangle {
-                            x: 8px;
-                            y: 1px;
-                            width: parent.width - 16px;
-                            height: 1px;
-                            border-radius: 0.5px;
-                            background: @linear-gradient(90deg, rgba(255, 255, 255, 0.0) 0%, rgba(255, 255, 255, 0.45) 50%, rgba(255, 255, 255, 0.0) 100%);
-                        }
+                        x: 0px;
+                        y: root.anim_setting_y;
+                        width: parent.width;
+                        height: 58px;
+                        border-radius: 16px;
+                        background: #ffffff;
                     }
 
                     for s[s_idx] in root.settings_list: Rectangle {
+                        property <bool> is_sel: (root.selected_setting == s_idx);
                         x: 0px;
                         y: s_idx * 66px;
                         width: parent.width;
                         height: 58px;
-                        border-radius: 14px;
+                        border-radius: 16px;
+                        background: is_sel ? transparent : rgba(255, 255, 255, 0.05);
 
-                        animate y { duration: 240ms; easing: cubic-bezier(0.25, 1.25, 0.5, 1.0); }
-
-                        // Label & Value
                         Text {
                             x: 16px;
                             y: 10px;
@@ -1369,18 +1108,18 @@ export component MainWindow inherits Window {
                             text: s.label;
                             font-size: 14px;
                             font-weight: 600;
-                            color: #ffffff;
+                            color: is_sel ? #0d1117 : #ffffff;
                         }
 
                         Text {
                             x: 16px;
-                            y: 30px;
+                            y: 31px;
                             height: 16px;
                             vertical-alignment: center;
                             text: s.value;
                             font-size: 11px;
-                            font-weight: 400;
-                            color: (root.selected_setting == s_idx) ? rgba(255, 255, 255, 0.95) : rgba(246, 241, 231, 0.70);
+                            font-weight: 500;
+                            color: is_sel ? rgba(13, 17, 23, 0.70) : rgba(255, 255, 255, 0.60);
                         }
 
                         Text {
@@ -1393,7 +1132,7 @@ export component MainWindow inherits Window {
                             text: "›";
                             font-size: 18px;
                             font-weight: 600;
-                            color: (root.selected_setting == s_idx) ? #ffffff : rgba(246, 241, 231, 0.40);
+                            color: is_sel ? #0d1117 : rgba(255, 255, 255, 0.38);
                         }
 
                         TouchArea {
@@ -1450,43 +1189,14 @@ export component MainWindow inherits Window {
                 width: 100%;
                 height: 100%;
 
-                // Back Button (Pure Liquid Glass Capsule)
+                // Back Button (tvOS 26 Pill)
                 Rectangle {
                     x: 20px;
                     y: 16px;
-                    width: 170px;
-                    height: 26px;
-                    border-radius: 13px;
-                    clip: true;
-
-                    // Co-located Frosted Wallpaper
-                    Image {
-                        x: -64px;
-                        y: -44px;
-                        width: root.width;
-                        height: root.height;
-                        image-fit: cover;
-                        source: root.dynamic_frost_image;
-                    }
-
-                    // Optical Tone Lift
-                    Rectangle {
-                        width: 100%;
-                        height: 100%;
-                        background: (root.selected_detail_option == -1) ?
-                            rgba(255, 255, 255, 0.22) :
-                            rgba(255, 255, 255, 0.08);
-                    }
-
-                    // Top Sheen
-                    if (root.selected_detail_option == -1): Rectangle {
-                        x: 2px;
-                        y: 1px;
-                        width: parent.width - 4px;
-                        height: parent.height * 0.45;
-                        border-radius: 11px;
-                        background: @linear-gradient(180deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.0) 100%);
-                    }
+                    width: 180px;
+                    height: 28px;
+                    border-radius: 14px;
+                    background: (root.selected_detail_option == -1) ? #ffffff : rgba(255, 255, 255, 0.10);
 
                     Text {
                         x: 8px;
@@ -1498,7 +1208,7 @@ export component MainWindow inherits Window {
                         text: root.detail_back_text;
                         font-size: 11px;
                         font-weight: 600;
-                        color: #ffffff;
+                        color: (root.selected_detail_option == -1) ? #0d1117 : #ffffff;
                     }
 
                     TouchArea {
@@ -1541,61 +1251,25 @@ export component MainWindow inherits Window {
                     height: 336px;
                     clip: true;
 
-                    // Liquid Glass Selection Plate (Morphing & Jiggling - Pure Liquid Lens)
+                    // tvOS 26 Crisp White Selection Pill
                     if (root.selected_detail_option >= 0): Rectangle {
-                        x: root.detail_squash_w * 0.5;
-                        y: root.anim_detail_y - root.detail_stretch_h * 0.5;
-                        width: parent.width - root.detail_squash_w;
-                        height: 40px + root.detail_stretch_h;
-                        border-radius: 10px;
-                        clip: true;
-
-                        // 1. Co-located Optical Refracted Wallpaper
-                        Image {
-                            x: -(60px + root.detail_squash_w * 0.5);
-                            y: -(134px + root.anim_detail_y - root.detail_stretch_h * 0.5);
-                            width: root.width;
-                            height: root.height;
-                            image-fit: cover;
-                            source: root.dynamic_frost_image;
-                        }
-
-                        // 2. Optical Glass Tone Lift (Pure Clear Glass, NO milky tint)
-                        Rectangle {
-                            width: 100%;
-                            height: 100%;
-                            background: root.in_appearance_panel ? rgba(255, 255, 255, 0.05) : rgba(255, 255, 255, 0.14);
-                        }
-
-                        // 3. Convex Top Specular Sheen
-                        Rectangle {
-                            x: 4px;
-                            y: 1px;
-                            width: parent.width - 8px;
-                            height: parent.height * 0.45;
-                            border-radius: 8px;
-                            background: @linear-gradient(180deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.0) 100%);
-                        }
-
-                        // 4. Specular Hairline Glint (zero stroke border)
-                        Rectangle {
-                            x: 8px;
-                            y: 1px;
-                            width: parent.width - 16px;
-                            height: 1px;
-                            border-radius: 0.5px;
-                            background: @linear-gradient(90deg, rgba(255, 255, 255, 0.0) 0%, rgba(255, 255, 255, 0.45) 50%, rgba(255, 255, 255, 0.0) 100%);
-                        }
+                        x: 0px;
+                        y: root.anim_detail_y;
+                        width: parent.width;
+                        height: 40px;
+                        border-radius: 12px;
+                        background: #ffffff;
                     }
 
                     for opt[o_idx] in root.detail_options: Rectangle {
+                        property <bool> is_sel: (root.selected_detail_option == o_idx);
                         x: 0px;
                         y: (o_idx * 44px) - ((root.selected_detail_option > 5) ? (root.selected_detail_option - 5) * 44px : 0px);
                         width: parent.width;
                         height: 40px;
-                        border-radius: 10px;
+                        border-radius: 12px;
 
-                        animate y { duration: 240ms; easing: cubic-bezier(0.25, 1.25, 0.5, 1.0); }
+                        animate y { duration: 130ms; easing: ease-out; }
 
                         // Radio indicator dot
                         if (opt.id != "refraction" && opt.id != "transparency" && opt.id != "nav_focus_item" && opt.id != "nav_dock_settings" && opt.id != "nav_bg" && opt.id != "nav_font" && opt.id != "nav_inputs" && opt.id != "nav_apps" && opt.id != "nav_tv"): Rectangle {
@@ -1604,7 +1278,7 @@ export component MainWindow inherits Window {
                             width: 10px;
                             height: 10px;
                             border-radius: 5px;
-                            background: opt.active ? #34C759 : rgba(255, 255, 255, 0.25);
+                            background: opt.active ? #34C759 : (is_sel ? rgba(13, 17, 23, 0.25) : rgba(255, 255, 255, 0.25));
                         }
 
                         // Slider dot
@@ -1626,7 +1300,7 @@ export component MainWindow inherits Window {
                             text: opt.title;
                             font-size: 12px;
                             font-weight: 600;
-                            color: #ffffff;
+                            color: is_sel ? #0d1117 : #ffffff;
                         }
 
                         Text {
@@ -1637,7 +1311,7 @@ export component MainWindow inherits Window {
                             text: opt.desc;
                             font-size: 10px;
                             font-weight: 400;
-                            color: (root.selected_detail_option == o_idx) ? rgba(255, 255, 255, 0.95) : rgba(246, 241, 231, 0.70);
+                            color: is_sel ? rgba(13, 17, 23, 0.72) : rgba(255, 255, 255, 0.65);
                         }
 
                         // Chevron for navigation items
@@ -1651,7 +1325,7 @@ export component MainWindow inherits Window {
                             text: "›";
                             font-size: 18px;
                             font-weight: 600;
-                            color: (root.selected_detail_option == o_idx) ? #ffffff : rgba(246, 241, 231, 0.40);
+                            color: is_sel ? #0d1117 : rgba(255, 255, 255, 0.40);
                         }
 
                         // Trailing mini-slider track for refraction / transparency sliders
@@ -1741,35 +1415,16 @@ export component MainWindow inherits Window {
             }
         }
 
-        // RIGHT COLUMN: LIVE INTERACTIVE DASHBOARD PREVIEW
+        // RIGHT COLUMN: LIVE INTERACTIVE tvOS 26 PREVIEW
         Rectangle {
-            x: 462px;
+            x: 464px;
             y: 28px;
             width: 456px;
             height: 484px;
-
-            // Liquid Glass Substrate Mat
-            LiquidGlassPanel {
-                width: 100%;
-                height: 100%;
-                border-radius: 20px;
-                frost_image: root.dynamic_frost_image;
-                origin_x: 462px;
-                origin_y: 28px;
-                glass_tint: (root.current_material == "Tinted") ?
-                    @linear-gradient(155deg, rgba(255, 255, 255, 0.28) 0%, rgba(0, 136, 255, 0.25) 25%, rgba(0, 68, 160, 0.45) 70%, rgba(6, 12, 24, 0.65) 100%) :
-                    (root.current_material == "Obsidian Tint") ?
-                    @linear-gradient(155deg, rgba(255, 255, 255, 0.12) 0%, rgba(14, 18, 26, 0.72) 25%, rgba(6, 10, 16, 0.88) 100%) :
-                    (root.current_material == "Frost") ?
-                    @linear-gradient(155deg, rgba(255, 255, 255, 0.30) 0%, rgba(255, 255, 255, 0.08) 22%, rgba(18, 24, 32, 0.48) 60%, rgba(10, 14, 20, 0.68) 100%) :
-                    (root.current_material == "Clear") ?
-                    @linear-gradient(155deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.01) 25%, rgba(12, 16, 22, 0.25) 100%) :
-                    @linear-gradient(155deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.06) 25%, rgba(18, 22, 28, 0.45) 65%, rgba(10, 14, 18, 0.62) 100%);
-                rim_color: rgba(255, 255, 255, 0.34);
-                rim_width: 1.25px;
-                show_specular_hairline: true;
-                show_left_rim: false;
-            }
+            border-radius: 26px;
+            background: rgba(22, 26, 34, 0.96);
+            border-width: 1px;
+            border-color: rgba(255, 255, 255, 0.14);
 
             // Panel Content
             Rectangle {
@@ -1788,7 +1443,7 @@ export component MainWindow inherits Window {
                 Text {
                     x: 20px;
                     y: 44px;
-                    text: "Real-time Home Screen & Optical Glass Simulation";
+                    text: "Real-time Apple tvOS 26 Home Screen";
                     font-size: 12px;
                     font-weight: 400;
                     color: rgba(255, 255, 255, 0.65);
@@ -1827,170 +1482,110 @@ export component MainWindow inherits Window {
                                 @image-url("assets/wallpapers/alpine.jpg");
                     }
 
-                    // Mini Clock & Caption
+                    // Mini Clock & Compact HDMI Pill (tvOS 26)
                     Text {
-                        x: 14px;
+                        x: 16px;
                         y: 10px;
                         text: root.clock_text;
-                        font-size: 14px;
+                        font-size: 16px;
                         font-weight: 700;
                         color: #ffffff;
                     }
-                    Text {
-                        x: 14px;
-                        y: 28px;
-                        text: root.focused_caption;
-                        font-size: 8px;
-                        font-weight: 500;
-                        color: rgba(255, 255, 255, 0.85);
-                    }
-
-                    // Mini Utilities Pill
                     Rectangle {
-                        x: parent.width - 156px;
-                        y: 10px;
-                        width: 142px;
-                        height: 18px;
-                        border-radius: 9px;
-                        background: rgba(255, 255, 255, 0.14);
-                        clip: true;
+                        x: 60px;
+                        y: 11px;
+                        width: 64px;
+                        height: 14px;
+                        border-radius: 7px;
+                        background: rgba(16, 20, 28, 0.65);
+                        border-width: 0.75px;
+                        border-color: rgba(255, 255, 255, 0.22);
 
-                        Text {
-                            width: 100%;
-                            height: 100%;
-                            vertical-alignment: center;
-                            horizontal-alignment: center;
-                            text: "Art Mode · All apps · Inputs · Settings";
-                            font-size: 6.5px;
-                            font-weight: 500;
-                            color: rgba(255, 255, 255, 0.90);
-                        }
-                    }
-
-                    // Mini HDMI Pill
-                    Rectangle {
-                        x: (parent.width - 164px) / 2;
-                        y: 122px;
-                        width: 164px;
-                        height: 16px;
-                        border-radius: 8px;
-                        background: rgba(255, 255, 255, 0.12);
-                        clip: true;
-
-                        Text {
-                            width: 100%;
-                            height: 100%;
-                            vertical-alignment: center;
-                            horizontal-alignment: center;
-                            text: "HDMI 1 · Mac   HDMI 2   HDMI 3   AV";
-                            font-size: 7.5px;
-                            font-weight: 500;
-                            color: rgba(255, 255, 255, 0.85);
-                        }
-                    }
-
-                    // Mini Dock (Carousel)
-                    if (root.current_layout == "Dock"): Rectangle {
-                        x: (parent.width - 320px) / 2;
-                        y: 146px;
-                        width: 320px;
-                        height: 64px;
-                        border-radius: 16px;
-                        clip: true;
-
-                        // Co-located blurred wallpaper substrate
-                        Image {
-                            x: -((parent.width - 320px) / 2);
-                            y: -146px;
-                            width: 416px;
-                            height: 234px;
-                            image-fit: cover;
-                            source: root.dock_frost_image;
-                        }
-
-                        // Translucent tint
                         Rectangle {
-                            width: 100%;
-                            height: 100%;
-                            background: (root.current_material == "Tinted") ?
-                                @linear-gradient(155deg, rgba(255, 255, 255, 0.28) 0%, rgba(0, 136, 255, 0.25) 25%, rgba(0, 68, 160, 0.45) 70%, rgba(6, 12, 24, 0.65) 100%) :
-                                (root.current_material == "Obsidian Tint") ?
-                                @linear-gradient(155deg, rgba(255, 255, 255, 0.12) 0%, rgba(14, 18, 26, 0.72) 25%, rgba(6, 10, 16, 0.88) 100%) :
-                                (root.current_material == "Clear") ?
-                                @linear-gradient(155deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.01) 25%, rgba(12, 16, 22, 0.25) 100%) :
-                                @linear-gradient(155deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.06) 25%, rgba(18, 22, 28, 0.45) 65%, rgba(10, 14, 18, 0.62) 100%);
+                            x: 5px;
+                            y: 5px;
+                            width: 4px;
+                            height: 4px;
+                            border-radius: 2px;
+                            background: #34C759;
                         }
-
-                        // Live Focus Item Lens on Focused Preview App (index 2)
-                        if (root.current_focus_style == "Glass Plate"): Rectangle {
-                            x: 4px + 2 * 62px;
-                            y: 4px;
-                            width: 60px;
-                            height: 56px;
-                            border-radius: 12px;
-                            clip: true;
-
-                            Image {
-                                width: 100%;
-                                height: 100%;
-                                source: root.focus_lens_image;
-                            }
+                        Text {
+                            x: 12px;
+                            y: 0px;
+                            width: 48px;
+                            height: 14px;
+                            vertical-alignment: center;
+                            text: "HDMI 1";
+                            font-size: 7px;
+                            font-weight: 600;
+                            color: #ffffff;
                         }
+                    }
 
-                        if (root.current_focus_style == "Round"): Rectangle {
-                            x: 4px + 2 * 62px + (60px - 52px) / 2;
-                            y: 6px;
-                            width: 52px;
-                            height: 52px;
-                            border-radius: 26px;
-                            clip: true;
+                    // Mini Circular Control Center Buttons
+                    for m_idx in 4: Rectangle {
+                        x: parent.width - 78px + m_idx * 17px;
+                        y: 11px;
+                        width: 13px;
+                        height: 13px;
+                        border-radius: 6.5px;
+                        background: rgba(255, 255, 255, 0.18);
+                        border-width: 0.75px;
+                        border-color: rgba(255, 255, 255, 0.30);
+                    }
 
-                            Image {
-                                width: 100%;
-                                height: 100%;
-                                source: root.round_focus_lens_image;
-                            }
-                        }
+                    // Mini tvOS 26 Squircle Dock
+                    if (root.current_layout == "Dock"): Rectangle {
+                        x: (parent.width - 332px) / 2;
+                        y: 154px;
+                        width: 332px;
+                        height: 54px;
+                        border-radius: 15px;
+                        background: rgba(16, 20, 28, 0.68);
+                        border-width: 0.75px;
+                        border-color: rgba(255, 255, 255, 0.24);
 
-                        // App items preview
                         for app[i] in root.apps: Rectangle {
                             if (i < 5): Rectangle {
-                                x: 4px + i * 62px;
-                                y: 4px;
-                                width: 60px;
-                                height: 56px;
+                                x: (i == 2) ? (10px + i * 63px - 2px) : (10px + i * 63px);
+                                y: (i == 2) ? 5px : 7px;
+                                width: (i == 2) ? 62px : 58px;
+                                height: (i == 2) ? 44px : 40px;
+                                border-radius: 10px;
+                                background: (i == 2) ? rgba(255, 255, 255, 0.18) : rgba(12, 16, 24, 0.65);
+                                border-width: (i == 2) ? 1.5px : 0.75px;
+                                border-color: (i == 2) ? #ffffff : rgba(255, 255, 255, 0.16);
 
                                 if (!root.is_custom_icon_pack): Image {
-                                    x: (parent.width - 22px) / 2;
-                                    y: 8px;
-                                    width: 22px;
-                                    height: 22px;
+                                    x: (parent.width - 20px) / 2;
+                                    y: (parent.height - 20px) / 2;
+                                    width: 20px;
+                                    height: 20px;
                                     image-fit: contain;
                                     colorize: (root.current_icon_pack == "Full Color") ? app.brand_color : #ffffff;
                                     source: app.icon;
                                 }
                                 if (root.is_custom_icon_pack): Image {
-                                    x: (parent.width - 22px) / 2;
-                                    y: 8px;
-                                    width: 22px;
-                                    height: 22px;
+                                    x: (parent.width - 20px) / 2;
+                                    y: (parent.height - 20px) / 2;
+                                    width: 20px;
+                                    height: 20px;
                                     image-fit: contain;
                                     source: app.icon;
                                 }
-
-                                Text {
-                                    x: 0px;
-                                    y: 34px;
-                                    width: parent.width;
-                                    horizontal-alignment: center;
-                                    text: app.name;
-                                    font-size: 8px;
-                                    font-weight: (i == 2) ? 700 : 500;
-                                    color: (i == 2) ? #ffffff : rgba(255, 255, 255, 0.75);
-                                    overflow: elide;
-                                }
                             }
                         }
+                    }
+
+                    if (root.current_layout == "Dock" && root.apps.length > 2): Text {
+                        x: 0px;
+                        y: 212px;
+                        width: parent.width;
+                        horizontal-alignment: center;
+                        text: root.apps[2].name;
+                        font-size: 9px;
+                        font-weight: 600;
+                        color: #ffffff;
                     }
 
                     // Mini List (Vertical Column)
@@ -2054,16 +1649,16 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                // 3. Liquid Glass Live Optics Status Readout Card
+                // 3. System & Performance Status Card (tvOS 26)
                 Rectangle {
                     x: 20px;
                     y: 312px;
                     width: 416px;
                     height: 116px;
-                    border-radius: 14px;
-                    background: rgba(0, 0, 0, 0.28);
-                    border-width: 0.75px;
-                    border-color: rgba(255, 255, 255, 0.16);
+                    border-radius: 16px;
+                    background: rgba(255, 255, 255, 0.05);
+                    border-width: 1px;
+                    border-color: rgba(255, 255, 255, 0.10);
 
                     Rectangle {
                         x: 16px;
@@ -2077,7 +1672,7 @@ export component MainWindow inherits Window {
                     Text {
                         x: 32px;
                         y: 10px;
-                        text: "Optical Simulation Active";
+                        text: "Hardware-Accelerated tvOS 26 Pipeline";
                         font-size: 11px;
                         font-weight: 700;
                         color: #ffffff;
@@ -2085,8 +1680,8 @@ export component MainWindow inherits Window {
 
                     Text {
                         x: 16px;
-                        y: 32px;
-                        text: "• Snell Refraction: " + root.refraction_display + "  (η = 1.50, depth " + Math.round(12.0 + 40.0 * root.refraction_value) + "pt)";
+                        y: 34px;
+                        text: "• Focus Style: " + root.current_focus_style + "  ·  Typography: " + root.current_font;
                         font-size: 10px;
                         font-weight: 500;
                         color: rgba(255, 255, 255, 0.85);
@@ -2094,16 +1689,7 @@ export component MainWindow inherits Window {
 
                     Text {
                         x: 16px;
-                        y: 52px;
-                        text: "• Focus Style: " + root.current_focus_style + "  ·  Material: " + root.appearance_preset + " Glass";
-                        font-size: 10px;
-                        font-weight: 500;
-                        color: rgba(255, 255, 255, 0.85);
-                    }
-
-                    Text {
-                        x: 16px;
-                        y: 72px;
+                        y: 54px;
                         text: "• Dock Layout: " + root.current_layout + "  ·  Icon Pack: " + root.current_icon_pack;
                         font-size: 10px;
                         font-weight: 500;
@@ -2112,11 +1698,20 @@ export component MainWindow inherits Window {
 
                     Text {
                         x: 16px;
-                        y: 92px;
-                        text: "• Performance: 60 FPS Native  ·  Zero-Latency Decoupled Pipeline";
+                        y: 74px;
+                        text: "• Theme: " + root.appearance_preset + "  ·  Wallpaper #" + (root.wallpaper_idx + 1);
+                        font-size: 10px;
+                        font-weight: 500;
+                        color: rgba(255, 255, 255, 0.85);
+                    }
+
+                    Text {
+                        x: 16px;
+                        y: 94px;
+                        text: "• Zero-Blur Native Rendering · Instant 60 FPS";
                         font-size: 10px;
                         font-weight: 600;
-                        color: #0088FF;
+                        color: #0A84FF;
                     }
                 }
 
@@ -2149,37 +1744,9 @@ export component MainWindow inherits Window {
             width: root.width - 64px;
             height: root.height - 56px;
             border-radius: 24px;
-            clip: true;
-
-            // 1. Refracted Wallpaper Substrate
-            Image {
-                x: -(32px);
-                y: -(28px);
-                width: root.width;
-                height: root.height;
-                image-fit: cover;
-                source: root.dynamic_frost_image;
-            }
-
-            // 2. Liquid Glass Substrate Tint (matching liquid-rust)
-            Rectangle {
-                width: 100%;
-                height: 100%;
-                background: (root.current_material == "Obsidian Tint") ?
-                    @linear-gradient(155deg, rgba(20, 26, 38, 0.94) 0%, rgba(10, 14, 20, 0.97) 100%) :
-                    (root.current_material == "Clear") ?
-                    @linear-gradient(155deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 28%, rgba(16, 20, 28, 0.72) 75%, rgba(10, 14, 18, 0.88) 100%) :
-                    @linear-gradient(155deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.08) 28%, rgba(22, 28, 38, 0.78) 75%, rgba(12, 16, 24, 0.92) 100%);
-            }
-
-            // 3. Specular Top Rim Glint
-            Rectangle {
-                x: 16px;
-                y: 1px;
-                width: parent.width - 32px;
-                height: 1.5px;
-                background: @linear-gradient(90deg, rgba(255, 255, 255, 0.0) 0%, rgba(255, 255, 255, 0.85) 50%, rgba(255, 255, 255, 0.0) 100%);
-            }
+            background: rgba(14, 18, 26, 0.90);
+            border-width: 1px;
+            border-color: rgba(255, 255, 255, 0.18);
 
             // Outer Perimeter Hairline
             Rectangle {
@@ -2386,32 +1953,22 @@ export component MainWindow inherits Window {
             }
 
             // ==========================================
-            // ACTION MODAL POPOVER (Apple Liquid Glass Redesign)
+            // ACTION MODAL POPOVER (Apple tvOS 26 Sheet)
             // ==========================================
             if root.all_apps_action_open: Rectangle {
                 width: 100%;
                 height: 100%;
-                background: rgba(4, 8, 14, 0.60);
+                background: rgba(4, 6, 10, 0.72);
 
                 Rectangle {
                     x: (parent.width - 380px) / 2;
                     y: (parent.height - 232px) / 2;
                     width: 380px;
                     height: 232px;
-
-                    // Liquid Glass Substrate Panel
-                    LiquidGlassPanel {
-                        width: 100%;
-                        height: 100%;
-                        border-radius: 22px;
-                        frost_image: root.dynamic_frost_image;
-                        origin_x: (root.width - 380px) / 2;
-                        origin_y: (root.height - 232px) / 2;
-                        glass_tint: @linear-gradient(155deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.05) 28%, rgba(14, 18, 24, 0.72) 65%, rgba(8, 12, 16, 0.90) 100%);
-                        rim_color: rgba(255, 255, 255, 0.35);
-                        rim_width: 1.0px;
-                        show_specular_hairline: true;
-                    }
+                    border-radius: 24px;
+                    background: rgba(24, 28, 36, 0.98);
+                    border-width: 1px;
+                    border-color: rgba(255, 255, 255, 0.18);
 
                     // App Header
                     Rectangle {
@@ -2520,52 +2077,8 @@ export component MainWindow inherits Window {
                         y: 76px;
                         width: parent.width - 40px;
                         height: 46px;
-                        border-radius: 13px;
-                        clip: true;
-
-                        // Focused Liquid Glass Selection
-                        if (root.selected_all_app_action == 0): Rectangle {
-                            width: 100%;
-                            height: 100%;
-
-                            Image {
-                                x: -((root.width - 380px) / 2 + 20px);
-                                y: -((root.height - 232px) / 2 + 76px);
-                                width: root.width;
-                                height: root.height;
-                                image-fit: cover;
-                                source: root.dynamic_frost_image;
-                            }
-
-                            Rectangle {
-                                width: 100%;
-                                height: 100%;
-                                background: rgba(255, 255, 255, 0.16);
-                            }
-
-                            Rectangle {
-                                x: 4px;
-                                y: 1px;
-                                width: parent.width - 8px;
-                                height: parent.height * 0.45;
-                                border-radius: 10px;
-                                background: @linear-gradient(180deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.0) 100%);
-                            }
-
-                            Rectangle {
-                                x: 8px;
-                                y: 1px;
-                                width: parent.width - 16px;
-                                height: 1px;
-                                background: @linear-gradient(90deg, rgba(255, 255, 255, 0.0) 0%, rgba(255, 255, 255, 0.65) 50%, rgba(255, 255, 255, 0.0) 100%);
-                            }
-                        }
-
-                        if (root.selected_all_app_action != 0): Rectangle {
-                            width: 100%;
-                            height: 100%;
-                            background: rgba(255, 255, 255, 0.06);
-                        }
+                        border-radius: 14px;
+                        background: (root.selected_all_app_action == 0) ? #ffffff : rgba(255, 255, 255, 0.08);
 
                         Text {
                             x: 16px;
@@ -2574,8 +2087,8 @@ export component MainWindow inherits Window {
                             vertical-alignment: center;
                             text: "▶   Launch Application";
                             font-size: 13px;
-                            font-weight: (root.selected_all_app_action == 0) ? 700 : 500;
-                            color: #ffffff;
+                            font-weight: 600;
+                            color: (root.selected_all_app_action == 0) ? #0d1117 : #ffffff;
                         }
 
                         Text {
@@ -2588,7 +2101,7 @@ export component MainWindow inherits Window {
                             text: "›";
                             font-size: 18px;
                             font-weight: 600;
-                            color: (root.selected_all_app_action == 0) ? #ffffff : rgba(255, 255, 255, 0.35);
+                            color: (root.selected_all_app_action == 0) ? #0d1117 : rgba(255, 255, 255, 0.35);
                         }
 
                         TouchArea {
@@ -2607,52 +2120,8 @@ export component MainWindow inherits Window {
                         y: 130px;
                         width: parent.width - 40px;
                         height: 46px;
-                        border-radius: 13px;
-                        clip: true;
-
-                        // Focused Liquid Glass Selection
-                        if (root.selected_all_app_action == 1): Rectangle {
-                            width: 100%;
-                            height: 100%;
-
-                            Image {
-                                x: -((root.width - 380px) / 2 + 20px);
-                                y: -((root.height - 232px) / 2 + 130px);
-                                width: root.width;
-                                height: root.height;
-                                image-fit: cover;
-                                source: root.dynamic_frost_image;
-                            }
-
-                            Rectangle {
-                                width: 100%;
-                                height: 100%;
-                                background: rgba(255, 255, 255, 0.16);
-                            }
-
-                            Rectangle {
-                                x: 4px;
-                                y: 1px;
-                                width: parent.width - 8px;
-                                height: parent.height * 0.45;
-                                border-radius: 10px;
-                                background: @linear-gradient(180deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.0) 100%);
-                            }
-
-                            Rectangle {
-                                x: 8px;
-                                y: 1px;
-                                width: parent.width - 16px;
-                                height: 1px;
-                                background: @linear-gradient(90deg, rgba(255, 255, 255, 0.0) 0%, rgba(255, 255, 255, 0.65) 50%, rgba(255, 255, 255, 0.0) 100%);
-                            }
-                        }
-
-                        if (root.selected_all_app_action != 1): Rectangle {
-                            width: 100%;
-                            height: 100%;
-                            background: rgba(255, 255, 255, 0.06);
-                        }
+                        border-radius: 14px;
+                        background: (root.selected_all_app_action == 1) ? #ffffff : rgba(255, 255, 255, 0.08);
 
                         Text {
                             x: 16px;
@@ -2663,8 +2132,8 @@ export component MainWindow inherits Window {
                                 "−   Remove from Home Dock" :
                                 "★   Add to Home Dock";
                             font-size: 13px;
-                            font-weight: (root.selected_all_app_action == 1) ? 700 : 500;
-                            color: #ffffff;
+                            font-weight: 600;
+                            color: (root.selected_all_app_action == 1) ? #0d1117 : #ffffff;
                         }
 
                         Text {
@@ -2677,7 +2146,7 @@ export component MainWindow inherits Window {
                             text: "›";
                             font-size: 18px;
                             font-weight: 600;
-                            color: (root.selected_all_app_action == 1) ? #ffffff : rgba(255, 255, 255, 0.35);
+                            color: (root.selected_all_app_action == 1) ? #0d1117 : rgba(255, 255, 255, 0.35);
                         }
 
                         TouchArea {

@@ -171,76 +171,16 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn get_frost_images(&self, idx: usize) -> (slint::Image, slint::Image) {
-        let radius = if self.reduce_transparency {
-            28
-        } else if self.appearance_preset == "Clear" {
-            8
-        } else if self.appearance_preset == "Regular" {
-            16
-        } else {
-            12
-        };
-        let ref_dist = self.refraction * 48.0;
-        let ref_key = (ref_dist * 1000.0) as u32;
-
-        let mut dock_cache = self.dock_frost_cache.borrow_mut();
-        if let Some((c_idx, c_rad, c_ref, ref clean_img, ref dock_img)) = *dock_cache {
-            if c_idx == idx && c_rad == radius && c_ref == ref_key {
-                return (clean_img.clone(), dock_img.clone());
-            }
-        }
-
-        // Fast base wallpaper lookup or computation (runs once per wallpaper/radius)
-        let mut base_cache = self.base_blur_cache.borrow_mut();
-        let (pixels, clean_img) = if let Some(entry) = base_cache.get(&(idx, radius)) {
-            (entry.0.clone(), entry.1.clone())
-        } else {
-            let bytes = if idx < WALLPAPER_FULL.len() {
-                WALLPAPER_FULL[idx]
-            } else {
-                WALLPAPER_FULL[0]
-            };
-            if let Some((p, img)) = blur::compute_base_blurred_wallpaper(bytes, radius) {
-                base_cache.insert((idx, radius), (p.clone(), img.clone()));
-                (p, img)
-            } else {
-                return (slint::Image::default(), slint::Image::default());
-            }
-        };
-
-        // Instant optical Snell refraction applied directly on pre-blurred buffer (< 1ms CPU)
-        let dock_img = blur::compute_refracted_dock_image(&pixels, ref_dist);
-        *dock_cache = Some((idx, radius, ref_key, clean_img.clone(), dock_img.clone()));
-        (clean_img, dock_img)
+    pub fn get_frost_images(&self, _idx: usize) -> (slint::Image, slint::Image) {
+        (slint::Image::default(), slint::Image::default())
     }
 
-    pub fn get_frost_image(&self, idx: usize) -> slint::Image {
-        self.get_frost_images(idx).0
+    pub fn get_frost_image(&self, _idx: usize) -> slint::Image {
+        slint::Image::default()
     }
 
     pub fn get_focus_lens_images(&self) -> (slint::Image, slint::Image, slint::Image) {
-        let mut cache = self.focus_lens_cache.borrow_mut();
-        if let Some(tuple) = cache.as_ref() {
-            return tuple.clone();
-        }
-        let ref_dist = self.refraction * 48.0;
-        let blur_r = if self.reduce_transparency {
-            26.0
-        } else if self.appearance_preset == "Clear" {
-            6.0
-        } else {
-            14.0
-        };
-        // Dock squircle lens: 132x92 at 2x = 264x184, radius = 40.0
-        let dock_lens = blur::render_focus_lens_texture(264, 184, 40.0, ref_dist, blur_r, self.appearance_preset);
-        // List capsule lens: 260x48 at 2x = 520x96, radius = 48.0 (capsule)
-        let list_lens = blur::render_focus_lens_texture(520, 96, 48.0, ref_dist * 0.85, blur_r * 0.85, self.appearance_preset);
-        // Round circular lens: 92x92 at 2x = 184x184, radius = 82.0 (circle)
-        let round_lens = blur::render_round_focus_lens_texture(184, 82.0, ref_dist, blur_r, self.appearance_preset);
-        let tuple = (dock_lens, list_lens, round_lens);
-        *cache = Some(tuple.clone());
-        tuple
+        (slint::Image::default(), slint::Image::default(), slint::Image::default())
     }
 }
 
@@ -1859,43 +1799,7 @@ fn android_main(app: slint::android::AndroidApp) {
                 }
             } else if s.settings_open {
                 if s.settings_detail {
-                    if s.selected_detail_option == -1 {
-                        handle_settings_back(&mut s);
-                    } else if s.current_group == "focus_item" {
-                        match s.selected_detail_option {
-                            0 => {
-                                s.focus_style = match s.focus_style {
-                                    "Minimal Type" => "Round",
-                                    "Round" => "Glass Plate",
-                                    _ => "Minimal Type",
-                                };
-                                s.focus_lens_cache.borrow_mut().take();
-                            }
-                            1 => {
-                                s.refraction = (s.refraction - 0.05).max(0.0);
-                                s.dock_frost_cache.borrow_mut().take();
-                                s.focus_lens_cache.borrow_mut().take();
-                            }
-                            2 => {
-                                s.appearance_preset = match s.appearance_preset {
-                                    "Tinted" => "Regular",
-                                    "Regular" => "Clear",
-                                    _ => "Tinted",
-                                };
-                                s.material = s.appearance_preset;
-                                s.transparency = if s.appearance_preset == "Clear" { 0.0 } else if s.appearance_preset == "Regular" { 0.5 } else { 0.85 };
-                                s.dock_frost_cache.borrow_mut().take();
-                                s.focus_lens_cache.borrow_mut().take();
-                            }
-                            3 => {
-                                s.transparency = (s.transparency - 0.05).max(0.0);
-                                s.focus_lens_cache.borrow_mut().take();
-                            }
-                            _ => handle_settings_back(&mut s),
-                        }
-                    } else {
-                        handle_settings_back(&mut s);
-                    }
+                    handle_settings_back(&mut s);
                 } else {
                     s.settings_open = false;
                 }
@@ -1948,16 +1852,6 @@ fn android_main(app: slint::android::AndroidApp) {
             } else if s.settings_open {
                 if s.settings_detail {
                     if s.current_group == "dock_nav" {
-                        if s.selected_detail_option == 0 {
-                            s.current_group = "focus_item";
-                            s.selected_detail_option = 0;
-                            s.detail_back_text = "‹ Dock & Navigation";
-                        } else {
-                            s.current_group = "dock_settings";
-                            s.selected_detail_option = 0;
-                            s.detail_back_text = "‹ Dock & Navigation";
-                        }
-                    } else if s.current_group == "focus_item" {
                         match s.selected_detail_option {
                             0 => {
                                 s.focus_style = match s.focus_style {
@@ -1965,53 +1859,14 @@ fn android_main(app: slint::android::AndroidApp) {
                                     "Round" => "Minimal Type",
                                     _ => "Glass Plate",
                                 };
-                                s.focus_lens_cache.borrow_mut().take();
                             }
                             1 => {
-                                s.refraction = (s.refraction + 0.05).min(1.0);
-                                s.dock_frost_cache.borrow_mut().take();
-                                s.focus_lens_cache.borrow_mut().take();
-                            }
-                            2 => {
-                                s.appearance_preset = match s.appearance_preset {
-                                    "Clear" => "Regular",
-                                    "Regular" => "Tinted",
-                                    _ => "Clear",
-                                };
-                                s.material = s.appearance_preset;
-                                s.transparency = if s.appearance_preset == "Clear" { 0.0 } else if s.appearance_preset == "Regular" { 0.5 } else { 0.85 };
-                                s.dock_frost_cache.borrow_mut().take();
-                                s.focus_lens_cache.borrow_mut().take();
-                            }
-                            3 => {
-                                s.transparency = (s.transparency + 0.05).min(1.0);
-                                s.focus_lens_cache.borrow_mut().take();
-                            }
-                            _ => {}
-                        }
-                    } else if s.current_group == "dock_settings" {
-                        match s.selected_detail_option {
-                            0 => {
                                 s.layout_mode = if s.layout_mode == "Dock" { "List" } else { "Dock" };
                             }
-                            1 => {
-                                s.material = match s.material {
-                                    "Frost" => "Soft",
-                                    "Soft" => "Obsidian Tint",
-                                    "Obsidian Tint" => "Clear",
-                                    _ => "Frost",
-                                };
-                                s.focus_lens_cache.borrow_mut().take();
-                            }
                             2 => {
-                                s.blur_level = (s.blur_level + 1) % BLUR_LEVEL_NAMES.len();
-                                s.base_blur_cache.borrow_mut().clear();
-                                s.dock_frost_cache.borrow_mut().take();
-                            }
-                            3 => {
                                 s.current_group = "icons";
                                 s.selected_detail_option = 0;
-                                s.detail_back_text = "‹ Dock Settings";
+                                s.detail_back_text = "‹ Dock & Navigation";
                             }
                             _ => {}
                         }
@@ -2538,25 +2393,15 @@ fn android_main(app: slint::android::AndroidApp) {
 
 fn handle_settings_back(s: &mut AppState) {
     match s.current_group {
-        "focus_item" => {
-            s.current_group = "dock_nav";
-            s.selected_detail_option = 0;
-            s.detail_back_text = "‹ Settings";
-        }
-        "dock_settings" => {
-            s.current_group = "dock_nav";
-            s.selected_detail_option = 1;
-            s.detail_back_text = "‹ Settings";
-        }
         "icons" => {
             if s.detail_back_text.contains("Wallpaper") {
                 s.current_group = "wallpaper_type";
                 s.selected_detail_option = 1;
                 s.detail_back_text = "‹ Settings";
             } else {
-                s.current_group = "dock_settings";
-                s.selected_detail_option = 3;
-                s.detail_back_text = "‹ Dock & Navigation";
+                s.current_group = "dock_nav";
+                s.selected_detail_option = 2;
+                s.detail_back_text = "‹ Settings";
             }
         }
         "background" | "typography" => {
@@ -2604,11 +2449,9 @@ fn open_settings_detail(s: &mut AppState) {
 
 fn get_detail_options_len(s: &AppState) -> usize {
     match s.current_group {
-        "dock_nav" => 2,
-        "focus_item" => 4,
-        "dock_settings" => 4,
+        "dock_nav" => 3,
         "wallpaper_type" => 3,
-        "visual_effects" => 6,
+        "visual_effects" => 3,
         "system_inputs" => 3,
         "background" => WALLPAPERS.len(),
         "typography" => 3,
@@ -2623,17 +2466,6 @@ fn get_detail_options_len(s: &AppState) -> usize {
 fn handle_detail_ok(win: &MainWindow, s: &mut AppState, app: &slint::android::AndroidApp) {
     match s.current_group {
         "dock_nav" => {
-            if s.selected_detail_option == 0 {
-                s.current_group = "focus_item";
-                s.selected_detail_option = 0;
-                s.detail_back_text = "‹ Dock & Navigation";
-            } else {
-                s.current_group = "dock_settings";
-                s.selected_detail_option = 0;
-                s.detail_back_text = "‹ Dock & Navigation";
-            }
-        }
-        "focus_item" => {
             match s.selected_detail_option {
                 0 => {
                     s.focus_style = match s.focus_style {
@@ -2641,54 +2473,14 @@ fn handle_detail_ok(win: &MainWindow, s: &mut AppState, app: &slint::android::An
                         "Round" => "Minimal Type",
                         _ => "Glass Plate",
                     };
-                    s.focus_lens_cache.borrow_mut().take();
                 }
                 1 => {
-                    s.refraction = if s.refraction >= 1.0 { 0.0 } else { (s.refraction + 0.25).min(1.0) };
-                    s.dock_frost_cache.borrow_mut().take();
-                    s.focus_lens_cache.borrow_mut().take();
-                }
-                2 => {
-                    s.appearance_preset = match s.appearance_preset {
-                        "Clear" => "Regular",
-                        "Regular" => "Tinted",
-                        _ => "Clear",
-                    };
-                    s.material = s.appearance_preset;
-                    s.transparency = if s.appearance_preset == "Clear" { 0.0 } else if s.appearance_preset == "Regular" { 0.5 } else { 0.85 };
-                    s.dock_frost_cache.borrow_mut().take();
-                    s.focus_lens_cache.borrow_mut().take();
-                }
-                3 => {
-                    s.transparency = if s.transparency >= 1.0 { 0.0 } else { (s.transparency + 0.25).min(1.0) };
-                    s.focus_lens_cache.borrow_mut().take();
-                }
-                _ => {}
-            }
-        }
-        "dock_settings" => {
-            match s.selected_detail_option {
-                0 => {
                     s.layout_mode = if s.layout_mode == "Dock" { "List" } else { "Dock" };
                 }
-                1 => {
-                    s.material = match s.material {
-                        "Frost" => "Soft",
-                        "Soft" => "Obsidian Tint",
-                        "Obsidian Tint" => "Clear",
-                        _ => "Frost",
-                    };
-                    s.focus_lens_cache.borrow_mut().take();
-                }
                 2 => {
-                    s.blur_level = (s.blur_level + 1) % BLUR_LEVEL_NAMES.len();
-                    s.base_blur_cache.borrow_mut().clear();
-                    s.dock_frost_cache.borrow_mut().take();
-                }
-                3 => {
                     s.current_group = "icons";
                     s.selected_detail_option = 0;
-                    s.detail_back_text = "‹ Dock Settings";
+                    s.detail_back_text = "‹ Dock & Navigation";
                 }
                 _ => {}
             }
@@ -2737,19 +2529,9 @@ fn handle_detail_ok(win: &MainWindow, s: &mut AppState, app: &slint::android::An
         }
         "visual_effects" => {
             match s.selected_detail_option {
-                0 => {
-                    s.dark_mode = !s.dark_mode;
-                    s.focus_lens_cache.borrow_mut().take();
-                }
-                1 => s.physics = !s.physics,
-                2 => s.liquid_merge = !s.liquid_merge,
-                3 => s.increase_contrast = !s.increase_contrast,
-                4 => s.reduce_motion = !s.reduce_motion,
-                5 => {
-                    s.reduce_transparency = !s.reduce_transparency;
-                    s.dock_frost_cache.borrow_mut().take();
-                    s.focus_lens_cache.borrow_mut().take();
-                }
+                0 => s.dark_mode = !s.dark_mode,
+                1 => s.increase_contrast = !s.increase_contrast,
+                2 => s.reduce_motion = !s.reduce_motion,
                 _ => {}
             }
         }
@@ -2905,78 +2687,24 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
         match s.current_group {
             "dock_nav" => {
                 win.set_detail_title("Dock & Navigation".into());
-                win.set_detail_desc("Configure liquid focus lens optics, Snell refraction depth, and dock layout.".into());
-                let list = Rc::new(VecModel::default());
-                list.push(DetailOption {
-                    id: "nav_focus_item".into(),
-                    title: "Focus Item Settings".into(),
-                    desc: format!("Style: {} · Refraction: {:.2} · {}", s.focus_style, s.refraction, s.appearance_preset).into(),
-                    active: true,
-                });
-                list.push(DetailOption {
-                    id: "nav_dock_settings".into(),
-                    title: "Dock Settings".into(),
-                    desc: format!("Layout: {} · Material: {} · {}", s.layout_mode, s.material, s.icon_pack).into(),
-                    active: false,
-                });
-                win.set_detail_options(list.into());
-            }
-            "focus_item" => {
-                win.set_detail_title("Focus Item Settings".into());
-                win.set_detail_desc("Adjust focus lens shape, Snell optical refraction, and crystal clear material.".into());
+                win.set_detail_desc("Configure focus style, home layout, and app icon packs.".into());
                 let list = Rc::new(VecModel::default());
                 list.push(DetailOption {
                     id: "focus_style".into(),
                     title: format!("Focus Style: {}", s.focus_style).into(),
-                    desc: "Round 360° lens orb · Glass Plate · Minimal Type (OK to cycle)".into(),
+                    desc: "Glass Plate · Round · Minimal Type (OK to cycle)".into(),
                     active: true,
                 });
                 list.push(DetailOption {
-                    id: "refraction".into(),
-                    title: format!("Snell Refraction: {:.2}", s.refraction).into(),
-                    desc: format!("Snell Bevel (η = 1.50, depth {:.1}pt) · Left / Right adjust", 12.0 + 40.0 * s.refraction).into(),
-                    active: s.refraction > 0.0,
-                });
-                list.push(DetailOption {
-                    id: "appearance".into(),
-                    title: format!("Appearance: {} Glass", s.appearance_preset).into(),
-                    desc: "Clear (crystal sheer) · Regular Frost · Tinted (OK to cycle)".into(),
-                    active: s.appearance_preset == "Clear",
-                });
-                list.push(DetailOption {
-                    id: "transparency".into(),
-                    title: format!("Transparency: {:.2}", s.transparency).into(),
-                    desc: "Optical transmission substrate level · Left / Right adjust".into(),
-                    active: s.transparency > 0.0,
-                });
-                win.set_detail_options(list.into());
-            }
-            "dock_settings" => {
-                win.set_detail_title("Dock Settings".into());
-                win.set_detail_desc("Configure launcher dock geometry, frosted diffusion, and icon aesthetic.".into());
-                let list = Rc::new(VecModel::default());
-                list.push(DetailOption {
                     id: "layout".into(),
                     title: format!("Layout Mode: {}", s.layout_mode).into(),
-                    desc: "Horizontal liquid glass dock vs vertical column (OK to toggle)".into(),
+                    desc: "Horizontal tvOS 26 dock vs vertical list (OK to toggle)".into(),
                     active: s.layout_mode == "Dock",
-                });
-                list.push(DetailOption {
-                    id: "material".into(),
-                    title: format!("Dock Material: {}", s.material).into(),
-                    desc: "Frost · Soft · Obsidian Tint · Clear (OK to cycle)".into(),
-                    active: s.material == "Clear" || s.material == "Frost",
-                });
-                list.push(DetailOption {
-                    id: "blur".into(),
-                    title: format!("Optical Blur: {}", BLUR_LEVEL_NAMES[s.blur_level.min(BLUR_LEVEL_NAMES.len() - 1)]).into(),
-                    desc: "Subtle frost · Deep blur · Glass blur · Off (OK to cycle)".into(),
-                    active: s.blur_level > 0,
                 });
                 list.push(DetailOption {
                     id: "nav_icons".into(),
                     title: format!("Icon Pack: {}", s.icon_pack).into(),
-                    desc: "CleanFrame default · Full Color · System · Installed Theme Packs (OK to open)".into(),
+                    desc: "CleanFrame default · Full Color · System · Installed Packs (OK to open)".into(),
                     active: s.icon_pack == "CleanFrame default",
                 });
                 win.set_detail_options(list.into());
@@ -3045,44 +2773,26 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
                 win.set_detail_options(list.into());
             }
             "visual_effects" => {
-                win.set_detail_title("Visual Effects & Accessibility".into());
-                win.set_detail_desc("Configure liquid glass fluid simulations, dark mode, and accessibility.".into());
+                win.set_detail_title("Accessibility & Display".into());
+                win.set_detail_desc("Configure display contrast, dark styling, and motion preferences.".into());
                 let list = Rc::new(VecModel::default());
                 list.push(DetailOption {
                     id: "dark".into(),
                     title: "Dark Mode".into(),
-                    desc: "Deep obsidian glass styling for dim viewing rooms".into(),
+                    desc: "Deep slate styling for dim viewing rooms".into(),
                     active: s.dark_mode,
-                });
-                list.push(DetailOption {
-                    id: "physics".into(),
-                    title: "Snell Physics & Springs".into(),
-                    desc: "Fluid spring dynamics and squash/stretch lens momentum".into(),
-                    active: s.physics,
-                });
-                list.push(DetailOption {
-                    id: "liquid_merge".into(),
-                    title: "Liquid Glass Merge".into(),
-                    desc: "Viscous fluid metaball fusion between adjacent lenses".into(),
-                    active: s.liquid_merge,
                 });
                 list.push(DetailOption {
                     id: "contrast".into(),
                     title: "Increase Contrast".into(),
-                    desc: "High-contrast text labels and luminous rim highlights".into(),
+                    desc: "High-contrast text labels and crisp focus borders".into(),
                     active: s.increase_contrast,
                 });
                 list.push(DetailOption {
                     id: "motion".into(),
                     title: "Reduce Motion".into(),
-                    desc: "Disable fluid bounce and morphing animations".into(),
+                    desc: "Disable sliding transitions for instant jumps".into(),
                     active: s.reduce_motion,
-                });
-                list.push(DetailOption {
-                    id: "transparency_opt".into(),
-                    title: "Reduce Transparency".into(),
-                    desc: "Solid matte plates with high legibility".into(),
-                    active: s.reduce_transparency,
                 });
                 win.set_detail_options(list.into());
             }
