@@ -82,7 +82,7 @@ const APP_PACKAGES: [&str; 8] = [
 
 const HDMI_IDS: [&str; 4] = ["hdmi1", "hdmi2", "hdmi3", "av"];
 const HDMI_LABELS: [&str; 4] = ["HDMI 1 · Mac", "HDMI 2", "HDMI 3", "AV"];
-const UTIL_LABELS: [&str; 4] = ["Art Mode", "All apps", "Inputs", "Settings"];
+const UTIL_LABELS: [&str; 3] = ["Art Mode", "All apps", "Settings"];
 
 pub const BLUR_LEVEL_NAMES: [&str; 4] = ["Off", "Subtle", "Default", "Strong"];
 pub const BLUR_LEVEL_DESCS: [&str; 4] = [
@@ -1921,7 +1921,7 @@ fn android_main(app: slint::android::AndroidApp) {
                     s.active_zone = "util";
                     s.selected_util = 0;
                 } else if s.active_zone == "util" {
-                    if s.selected_util < 3 {
+                    if s.selected_util + 1 < UTIL_LABELS.len() {
                         s.selected_util += 1;
                     }
                 }
@@ -2124,20 +2124,20 @@ fn android_main(app: slint::android::AndroidApp) {
                         s.selected_util = 0;
                     }
                 } else if s.active_zone == "util" {
-                    if s.selected_util < 3 {
+                    if s.selected_util + 1 < UTIL_LABELS.len() {
                         s.selected_util += 1;
                     }
                 }
             } else {
                 // List Mode
                 if s.active_zone == "apps" {
-                    if s.selected_app < 4 {
+                    if s.selected_app < 5 {
                         s.active_zone = "inputs";
                         s.selected_input = 0;
                     } else {
                         s.active_zone = "util";
                         if s.selected_app >= 6 {
-                            s.selected_util = 3; // Settings
+                            s.selected_util = 2; // Settings
                         } else {
                             s.selected_util = 0;
                         }
@@ -2241,17 +2241,12 @@ fn android_main(app: slint::android::AndroidApp) {
                         s.art_saved_notice = false;
                     }
                     1 => {
-                        // All apps: Open All Applications Studio!
+                        // All apps: Open All Applications Studio
                         s.all_apps_open = true;
                         s.selected_all_app = 0;
                         s.all_apps_action_open = false;
                     }
                     2 => {
-                        // Inputs: Focus inputs shelf
-                        s.active_zone = "inputs";
-                        s.selected_input = 0;
-                    }
-                    3 => {
                         // Settings: Open settings overview
                         s.settings_open = true;
                         s.settings_detail = false;
@@ -2425,10 +2420,6 @@ fn android_main(app: slint::android::AndroidApp) {
                     s.all_apps_action_open = false;
                 }
                 2 => {
-                    s.active_zone = "inputs";
-                    s.selected_input = 0;
-                }
-                3 => {
                     s.settings_open = true;
                     s.settings_detail = false;
                     s.in_appearance_panel = false;

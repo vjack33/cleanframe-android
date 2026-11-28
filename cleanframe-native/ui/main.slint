@@ -147,7 +147,7 @@ export component MainWindow inherits Window {
     in property <int> selected_input: 0;
 
     // Utilities Shelf: 4 Controls
-    in property <[string]> utils: ["Art Mode", "All apps", "Inputs", "Settings"];
+    in property <[string]> utils: ["Art Mode", "All apps", "Settings"];
     in property <int> selected_util: 0;
 
     // Active Navigation Zone: "apps" | "inputs" | "util" | "media"
@@ -556,10 +556,10 @@ export component MainWindow inherits Window {
         // (Aligned with top bar in Dock mode: y: 36px, h: 36px)
         // ==========================================
         Rectangle {
-            property <bool> expanded: (root.current_layout == "List" || root.active_zone == "inputs");
-            x: (root.current_layout == "List") ? 506px : 186px;
-            y: (root.current_layout == "List") ? 330px : 36px;
-            width: expanded ? 398px : 96px;
+            property <bool> expanded: (root.active_zone == "inputs");
+            width: expanded ? 398px : 88px;
+            x: (root.current_layout == "List") ? (root.width - self.width - 56px) : 186px;
+            y: (root.current_layout == "List") ? 364px : 36px;
             height: 36px;
             clip: true;
 
@@ -570,15 +570,15 @@ export component MainWindow inherits Window {
                 height: 100%;
                 border-radius: 18px;
                 frost_image: root.dynamic_frost_image;
-                origin_x: (root.current_layout == "List") ? 506px : 186px;
-                origin_y: (root.current_layout == "List") ? 330px : 36px;
+                origin_x: (root.current_layout == "List") ? (root.width - self.width - 56px) : 186px;
+                origin_y: (root.current_layout == "List") ? 364px : 36px;
                 glass_tint: @linear-gradient(165deg, rgba(255, 255, 255, 0.16) 0%, rgba(18, 22, 30, 0.58) 100%);
                 rim_color: rgba(255, 255, 255, 0.24);
                 rim_width: 1px;
             }
 
             if (!expanded && root.selected_input >= 0 && root.selected_input < root.inputs.length): Rectangle {
-                width: 96px;
+                width: 88px;
                 height: 36px;
 
                 Image {
@@ -594,10 +594,10 @@ export component MainWindow inherits Window {
                 Text {
                     x: 33px;
                     y: 0px;
-                    width: 54px;
+                    width: 46px;
                     height: 36px;
                     vertical-alignment: center;
-                    text: "Source";
+                    text: "Input";
                     font-size: 12px;
                     font-weight: 600;
                     color: rgba(255, 255, 255, 0.94);
@@ -685,12 +685,12 @@ export component MainWindow inherits Window {
         // ==========================================
         // --- UTILITIES CONTROLS ---
         // ==========================================
-        // List mode: Right-aligned vertical column
+        // List mode: Right-aligned vertical column (3 utilities below collapsed Input pill)
         if root.current_layout == "List": Rectangle {
             x: root.width - 184px - 56px;
-            y: 376px;
+            y: 410px;
             width: 184px;
-            height: 140px;
+            height: 104px;
 
             Rectangle {
                 x: 0px;
@@ -733,7 +733,6 @@ export component MainWindow inherits Window {
                     image-fit: contain;
                     source: (u_idx == 0) ? @image-url("assets/icons/art.svg") :
                             (u_idx == 1) ? @image-url("assets/icons/apps.svg") :
-                            (u_idx == 2) ? @image-url("assets/icons/livetv.svg") :
                             @image-url("assets/icons/settings.svg");
                     colorize: (root.active_zone == "util" && root.selected_util == u_idx) ? #ffffff : rgba(255, 255, 255, 0.82);
                 }
@@ -749,11 +748,11 @@ export component MainWindow inherits Window {
             }
         }
 
-        // Dock mode: Top-Right Control Center Buttons (Unified alignment with Clock & HDMI pill)
+        // Dock mode: Top-Right Control Center Buttons (3 distinct tools aligned with Clock & Input pill)
         if root.current_layout == "Dock": Rectangle {
-            x: root.width - 182px - 56px;
+            x: root.width - 134px - 56px;
             y: 35px;
-            width: 182px;
+            width: 134px;
             height: 68px;
 
             for u[u_idx] in root.utils: Rectangle {
@@ -768,7 +767,7 @@ export component MainWindow inherits Window {
                     height: 100%;
                     border-radius: 19px;
                     frost_image: root.dynamic_frost_image;
-                    origin_x: (root.width - 182px - 56px) + u_idx * 48px;
+                    origin_x: (root.width - 134px - 56px) + u_idx * 48px;
                     origin_y: 35px;
                     glass_tint: is_focused ?
                         @linear-gradient(155deg, rgba(255, 255, 255, 0.30) 0%, rgba(255, 255, 255, 0.14) 100%) :
@@ -785,7 +784,6 @@ export component MainWindow inherits Window {
                     image-fit: contain;
                     source: (u_idx == 0) ? @image-url("assets/icons/art.svg") :
                             (u_idx == 1) ? @image-url("assets/icons/apps.svg") :
-                            (u_idx == 2) ? @image-url("assets/icons/livetv.svg") :
                             @image-url("assets/icons/settings.svg");
                     colorize: is_focused ? #ffffff : rgba(255, 255, 255, 0.88);
 
@@ -804,7 +802,7 @@ export component MainWindow inherits Window {
 
             // Centered pill tooltip directly beneath active Control Center button
             if (root.active_zone == "util" && root.selected_util >= 0 && root.selected_util < root.utils.length): Rectangle {
-                x: clamp(root.selected_util * 48px - 23px, -16px, 98px);
+                x: clamp(root.selected_util * 48px - 23px, -16px, 58px);
                 y: 44px;
                 width: 84px;
                 height: 22px;
@@ -1512,16 +1510,16 @@ export component MainWindow inherits Window {
                         width: 28px;
                         height: 16px;
                         vertical-alignment: center;
-                        text: "Source";
+                        text: "Input";
                         font-size: 7px;
                         font-weight: 600;
                         color: #ffffff;
                     }
                 }
 
-                // Mini Control Center Icons
-                for m_idx in 4: Rectangle {
-                    x: parent.width - 78px + m_idx * 17px;
+                // Mini Control Center Icons (3 tools)
+                for m_idx in 3: Rectangle {
+                    x: parent.width - 61px + m_idx * 17px;
                     y: 12px;
                     width: 14px;
                     height: 14px;
@@ -1538,7 +1536,6 @@ export component MainWindow inherits Window {
                         image-fit: contain;
                         source: (m_idx == 0) ? @image-url("assets/icons/art.svg") :
                                 (m_idx == 1) ? @image-url("assets/icons/apps.svg") :
-                                (m_idx == 2) ? @image-url("assets/icons/livetv.svg") :
                                 @image-url("assets/icons/settings.svg");
                         colorize: #ffffff;
                     }
