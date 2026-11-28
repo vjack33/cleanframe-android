@@ -171,14 +171,34 @@ pub struct AppState {
     pub last_switch_epoch: u64,
     pub live_fetch_seq: i32,
     pub last_live_timestamp: String,
+    pub max_ui_w: u32,
+    pub max_ui_h: u32,
     pub live_wallpaper_image: slint::Image,
+    pub live_preview_image: slint::Image,
     pub live_title: String,
     pub live_credit: String,
     pub data_dir: Option<std::path::PathBuf>,
     pub saved_prefs_sig: std::cell::RefCell<String>,
+    pub cached_live_ts: std::cell::RefCell<String>,
+    pub cached_settings_sig: std::cell::RefCell<String>,
+    pub cached_detail_sig: std::cell::RefCell<String>,
     pub base_blur_cache: std::cell::RefCell<std::collections::HashMap<(usize, usize), (Vec<u8>, slint::Image)>>,
     pub dock_frost_cache: std::cell::RefCell<Option<(usize, usize, u32, slint::Image, slint::Image)>>,
     pub focus_lens_cache: std::cell::RefCell<Option<(slint::Image, slint::Image, slint::Image)>>,
+}
+
+fn decode_live_wallpapers(bytes: &[u8], max_w: u32, max_h: u32) -> Option<(slint::Image, slint::Image)> {
+    let dyn_img = image::load_from_memory(bytes).ok()?;
+    let (w, h) = (dyn_img.width(), dyn_img.height());
+    let main_rgba = if w > max_w || h > max_h {
+        dyn_img.resize_to_fill(max_w, max_h, image::imageops::FilterType::Triangle).to_rgba8()
+    } else {
+        dyn_img.to_rgba8()
+    };
+    let main_img = blur::pixels_to_image(main_rgba.as_raw(), main_rgba.width(), main_rgba.height());
+    let preview_rgba = dyn_img.resize_to_fill(640, 360, image::imageops::FilterType::Triangle).to_rgba8();
+    let preview_img = blur::pixels_to_image(preview_rgba.as_raw(), 640, 360);
+    Some((main_img, preview_img))
 }
 
 fn build_prefs_string(win: &MainWindow, s: &AppState) -> String {
@@ -332,13 +352,12 @@ fn load_prefs_and_restore(win: &MainWindow, app: &slint::android::AndroidApp, s:
     if let (Ok(meta_str), Ok(bytes)) = (std::fs::read_to_string(&meta_path), std::fs::read(&img_path)) {
         let lines: Vec<&str> = meta_str.lines().collect();
         if lines.len() >= 3 {
-            if let Ok(dyn_img) = image::load_from_memory(&bytes) {
-                let rgba = dyn_img.to_rgba8();
-                let (w, h) = rgba.dimensions();
+            if let Some((main_img, preview_img)) = decode_live_wallpapers(&bytes, s.max_ui_w, s.max_ui_h) {
                 s.last_live_timestamp = lines[2].trim().to_string();
                 s.live_title = lines[0].trim().to_string();
                 s.live_credit = lines[1].trim().to_string();
-                s.live_wallpaper_image = blur::pixels_to_image(rgba.as_raw(), w, h);
+                s.live_wallpaper_image = main_img;
+                s.live_preview_image = preview_img;
             }
         }
     } else if s.wallpaper_source != "Built-in" {
@@ -1860,11 +1879,17 @@ fn android_main(app: slint::android::AndroidApp) {
         last_switch_epoch: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs(),
         live_fetch_seq: 0,
         last_live_timestamp: String::new(),
+        max_ui_w: display_info.width.max(1920) as u32,
+        max_ui_h: display_info.height.max(1080) as u32,
         live_wallpaper_image: slint::Image::default(),
+        live_preview_image: slint::Image::default(),
         live_title: String::new(),
         live_credit: String::new(),
         data_dir: app.internal_data_path(),
         saved_prefs_sig: std::cell::RefCell::new(String::new()),
+        cached_live_ts: std::cell::RefCell::new(String::new()),
+        cached_settings_sig: std::cell::RefCell::new(String::new()),
+        cached_detail_sig: std::cell::RefCell::new(String::new()),
         base_blur_cache: std::cell::RefCell::new(std::collections::HashMap::new()),
         dock_frost_cache: std::cell::RefCell::new(None),
         focus_lens_cache: std::cell::RefCell::new(None),
@@ -1961,15 +1986,17 @@ fn android_main(app: slint::android::AndroidApp) {
                 if already_loaded { return; }
                 let img_path = dir.join("live_wallpaper.jpg");
                 let Ok(bytes) = std::fs::read(&img_path) else { return; };
-                let Ok(dyn_img) = image::load_from_memory(&bytes) else { return; };
-                let rgba = dyn_img.to_rgba8();
-                let (w, h) = rgba.dimensions();
-                let slint_img = blur::pixels_to_image(rgba.as_raw(), w, h);
+                let (max_w, max_h) = {
+                    let s = state_ref.borrow();
+                    (s.max_ui_w, s.max_ui_h)
+                };
+                let Some((main_img, preview_img)) = decode_live_wallpapers(&bytes, max_w, max_h) else { return; };
                 let mut s = state_ref.borrow_mut();
                 s.last_live_timestamp = ts.to_string();
                 s.live_title = lines[0].trim().to_string();
                 s.live_credit = lines[1].trim().to_string();
-                s.live_wallpaper_image = slint_img;
+                s.live_wallpaper_image = main_img;
+                s.live_preview_image = preview_img;
                 if let Some(win) = window_weak.upgrade() {
                     sync_ui(&win, &s);
                 }
@@ -3021,16 +3048,11 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
     win.set_wallpaper_idx(s.wallpaper_idx as i32);
     let use_live = s.wallpaper_source != "Built-in" && s.live_wallpaper_image.size().width > 0;
     win.set_use_live_wallpaper(use_live);
-    if use_live {
+    if use_live && *s.cached_live_ts.borrow() != s.last_live_timestamp {
         win.set_live_wallpaper_image(s.live_wallpaper_image.clone());
+        win.set_live_preview_image(s.live_preview_image.clone());
+        *s.cached_live_ts.borrow_mut() = s.last_live_timestamp.clone();
     }
-    let (clean_frost, dock_frost) = s.get_frost_images(s.wallpaper_idx);
-    win.set_dynamic_frost_image(clean_frost);
-    win.set_dock_frost_image(dock_frost);
-    let (dock_lens, list_lens, round_lens) = s.get_focus_lens_images();
-    win.set_focus_lens_image(dock_lens);
-    win.set_focus_list_lens_image(list_lens);
-    win.set_round_focus_lens_image(round_lens);
     win.set_current_layout(s.layout_mode.into());
     win.set_current_font(s.typography.into());
     win.set_current_material(s.material.into());
@@ -3125,46 +3147,66 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
     win.set_wallpaper_source_label(source_label.into());
     win.set_wallpaper_timer_label(interval_label.into());
 
-    // Update settings overview readout values (4 rows)
-    let settings = win.get_settings_list();
-    if let Some(mut r) = settings.row_data(0) {
-        r.value = format!("{} · {} · {}", s.focus_style, s.layout_mode, s.icon_pack).into();
-        settings.set_row_data(0, r);
-    }
-    if let Some(mut r) = settings.row_data(1) {
-        let wp_label = if s.wallpaper_source == "Built-in" {
-            wp_name.to_string()
-        } else if s.wallpaper_source == "Bing Daily" {
-            "Bing Daily".to_string()
-        } else {
-            s.wallpaper_category.to_string()
-        };
-        r.value = if s.auto_switch_secs > 0 {
-            format!("{} · {} · {}", wp_label, interval_label, s.typography)
-        } else {
-            format!("{} · {}", wp_label, s.typography)
-        }.into();
-        settings.set_row_data(1, r);
-    }
-    if let Some(mut r) = settings.row_data(2) {
-        let mut v = Vec::new();
-        if s.dark_mode { v.push("Dark Mode"); }
-        if s.increase_contrast { v.push("High Contrast"); }
-        if s.reduce_motion { v.push("Reduced Motion"); }
-        let desc = if v.is_empty() { "Standard".to_string() } else { v.join(" · ") };
-        r.value = desc.into();
-        settings.set_row_data(2, r);
-    }
-    if let Some(mut r) = settings.row_data(3) {
-        r.value = "HDMI Inputs · All Apps · TV Settings".into();
-        settings.set_row_data(3, r);
+    // Update settings overview readout values only when dirty & Settings is open
+    if s.settings_open {
+        let overview_sig = format!(
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            s.focus_style, s.layout_mode, s.icon_pack, s.wallpaper_source,
+            s.wallpaper_category, s.wallpaper_idx, s.auto_switch_secs, s.typography,
+            s.dark_mode, (s.increase_contrast as u8 * 2 + s.reduce_motion as u8)
+        );
+        if *s.cached_settings_sig.borrow() != overview_sig {
+            *s.cached_settings_sig.borrow_mut() = overview_sig;
+            let settings = win.get_settings_list();
+            if let Some(mut r) = settings.row_data(0) {
+                r.value = format!("{} · {} · {}", s.focus_style, s.layout_mode, s.icon_pack).into();
+                settings.set_row_data(0, r);
+            }
+            if let Some(mut r) = settings.row_data(1) {
+                let wp_label = if s.wallpaper_source == "Built-in" {
+                    wp_name.to_string()
+                } else if s.wallpaper_source == "Bing Daily" {
+                    "Bing Daily".to_string()
+                } else {
+                    s.wallpaper_category.to_string()
+                };
+                r.value = if s.auto_switch_secs > 0 {
+                    format!("{} · {} · {}", wp_label, interval_label, s.typography)
+                } else {
+                    format!("{} · {}", wp_label, s.typography)
+                }.into();
+                settings.set_row_data(1, r);
+            }
+            if let Some(mut r) = settings.row_data(2) {
+                let mut v = Vec::new();
+                if s.dark_mode { v.push("Dark Mode"); }
+                if s.increase_contrast { v.push("High Contrast"); }
+                if s.reduce_motion { v.push("Reduced Motion"); }
+                let desc = if v.is_empty() { "Standard".to_string() } else { v.join(" · ") };
+                r.value = desc.into();
+                settings.set_row_data(2, r);
+            }
+            if let Some(mut r) = settings.row_data(3) {
+                r.value = "HDMI Inputs · All Apps · TV Settings".into();
+                settings.set_row_data(3, r);
+            }
+        }
     }
 
     win.set_detail_back_text(s.detail_back_text.into());
 
-    // Update Detail Submenu Options
-    if s.settings_detail {
-        match s.current_group {
+    // Rebuild Detail Submenu Options ONLY when group or values change (NOT on Up/Down highlight!)
+    if s.settings_open && s.settings_detail {
+        let detail_sig = format!(
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            s.current_group, s.focus_style, s.layout_mode, s.icon_pack,
+            s.wallpaper_source, s.wallpaper_category, s.live_title, s.auto_switch_secs,
+            s.wallpaper_idx, s.typography, s.dark_mode, s.increase_contrast,
+            s.reduce_motion, s.selected_input, s.installed_icon_packs.len()
+        );
+        if *s.cached_detail_sig.borrow() != detail_sig {
+            *s.cached_detail_sig.borrow_mut() = detail_sig;
+            match s.current_group {
             "dock_nav" => {
                 win.set_detail_title("Dock & Navigation".into());
                 win.set_detail_desc("Configure focus style, home layout, and app icon packs.".into());
@@ -3449,6 +3491,7 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
             _ => {
                 win.set_detail_title("Settings".into());
                 win.set_detail_desc("Configure launcher appearance and behavior.".into());
+            }
             }
         }
     }

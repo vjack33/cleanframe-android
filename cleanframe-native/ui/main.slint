@@ -136,6 +136,7 @@ export component MainWindow inherits Window {
     in-out property <int> selected_all_app_action: 0;
     in property <bool> use_live_wallpaper: false;
     in property <image> live_wallpaper_image;
+    in property <image> live_preview_image;
 
     // HDMI Inputs Shelf
     in property <[HdmiItem]> inputs: [
@@ -179,7 +180,7 @@ export component MainWindow inherits Window {
 
     // Settings Detail Slide (Level 1: 48px card + 6px gap = 54px, 6 visible rows in 320px)
     property <int> detail_scroll_idx: (root.selected_detail_option > 5) ? (root.selected_detail_option - 5) : 0;
-    property <length> anim_detail_y: (max(0, root.selected_detail_option) * 54px) - (root.detail_scroll_idx * 54px);
+    property <length> anim_detail_y: max(0, root.selected_detail_option) * 54px;
     animate anim_detail_y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
     // Now Playing State
@@ -251,8 +252,8 @@ export component MainWindow inherits Window {
     callback settings_back_clicked();
     callback art_mode_clicked();
 
-    // 1. DYNAMIC 4K WALLPAPER STAGE
-    Image {
+    // 1. DYNAMIC 4K WALLPAPER STAGE (Full 4K on Home/Art; lightweight preview backing behind modal sheets for 60 FPS scroll)
+    if !(root.settings_open || root.all_apps_open): Image {
         width: 100%;
         height: 100%;
         image-fit: cover;
@@ -274,8 +275,30 @@ export component MainWindow inherits Window {
                 @image-url("assets/wallpapers/alpine.jpg");
     }
 
-    // Subtle Edge Scrims for Legibility (Center remains crisp 4K photo)
-    if !root.art_mode: Rectangle {
+    if (root.settings_open || root.all_apps_open): Image {
+        width: 100%;
+        height: 100%;
+        image-fit: cover;
+        source: root.use_live_wallpaper ? root.live_preview_image :
+                (root.wallpaper_idx == 0) ? @image-url("assets/wallpapers/misty-thumb.jpg") :
+                (root.wallpaper_idx == 1) ? @image-url("assets/wallpapers/cove-thumb.jpg") :
+                (root.wallpaper_idx == 2) ? @image-url("assets/wallpapers/forest-thumb.jpg") :
+                (root.wallpaper_idx == 3) ? @image-url("assets/wallpapers/valley-thumb.jpg") :
+                (root.wallpaper_idx == 4) ? @image-url("assets/wallpapers/night-thumb.jpg") :
+                (root.wallpaper_idx == 5) ? @image-url("assets/wallpapers/peaks-thumb.jpg") :
+                (root.wallpaper_idx == 6) ? @image-url("assets/wallpapers/bridge-thumb.jpg") :
+                (root.wallpaper_idx == 7) ? @image-url("assets/wallpapers/ridge-thumb.jpg") :
+                (root.wallpaper_idx == 8) ? @image-url("assets/wallpapers/golden-thumb.jpg") :
+                (root.wallpaper_idx == 9) ? @image-url("assets/wallpapers/summit-thumb.jpg") :
+                (root.wallpaper_idx == 10) ? @image-url("assets/wallpapers/goldcoast-thumb.jpg") :
+                (root.wallpaper_idx == 11) ? @image-url("assets/wallpapers/sydney-thumb.jpg") :
+                (root.wallpaper_idx == 12) ? @image-url("assets/wallpapers/amber-thumb.jpg") :
+                (root.wallpaper_idx == 13) ? @image-url("assets/wallpapers/mint-thumb.jpg") :
+                @image-url("assets/wallpapers/alpine-thumb.jpg");
+    }
+
+    // Subtle Edge Scrims for Legibility (Only on Home Screen)
+    if (!root.art_mode && !root.settings_open && !root.all_apps_open): Rectangle {
         width: 100%;
         height: 100%;
 
@@ -388,8 +411,6 @@ export component MainWindow inherits Window {
                     colorize: (root.current_icon_pack == "Full Color") ?
                         app.brand_color :
                         (is_focused ? #ffffff : rgba(255, 255, 255, 0.85));
-
-                    animate y, width, height { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 }
                 if (!app.is_vector || root.is_custom_icon_pack): Image {
                     x: 13px;
@@ -398,8 +419,6 @@ export component MainWindow inherits Window {
                     height: (is_focused && root.current_focus_style == "Minimal Type") ? 28px : 24px;
                     image-fit: contain;
                     source: app.icon;
-
-                    animate y, width, height { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 }
 
                 Text {
@@ -409,12 +428,10 @@ export component MainWindow inherits Window {
                     height: parent.height;
                     vertical-alignment: center;
                     text: app.name;
-                    font-size: (is_focused && root.current_focus_style == "Minimal Type") ? 24px : (is_focused ? 21px : 19px);
+                    font-size: (is_focused && root.current_focus_style == "Minimal Type") ? 23px : 20px;
                     font-weight: is_focused ? 700 : 500;
                     color: is_focused ? #ffffff : rgba(255, 255, 255, 0.80);
                     overflow: elide;
-
-                    animate font-size { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 }
 
                 TouchArea {
@@ -1224,6 +1241,14 @@ export component MainWindow inherits Window {
                     height: 320px;
                     clip: true;
 
+                    Rectangle {
+                        x: 0px;
+                        y: -(root.detail_scroll_idx * 54px);
+                        width: parent.width;
+                        height: max(320px, root.detail_options.length * 54px);
+
+                        animate y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
                     // Unified Translucent Focus Capsule
                     if (root.selected_detail_option >= 0): Rectangle {
                         x: 0px;
@@ -1239,15 +1264,13 @@ export component MainWindow inherits Window {
                     for opt[o_idx] in root.detail_options: Rectangle {
                         property <bool> is_sel: (root.selected_detail_option == o_idx);
                         x: 0px;
-                        y: (o_idx * 54px) - (root.detail_scroll_idx * 54px);
+                        y: o_idx * 54px;
                         width: parent.width;
                         height: 48px;
                         border-radius: 14px;
                         background: is_sel ? transparent : root.card_idle_fill;
                         border-width: is_sel ? 0px : 1px;
                         border-color: root.card_idle_border;
-
-                        animate y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
                         // Leading Radio Indicator (only for "radio" items)
                         if (opt.kind == "radio"): Rectangle {
@@ -1397,6 +1420,7 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
+                    }
                 }
 
                 // Uniform Footer Hint
@@ -1458,22 +1482,22 @@ export component MainWindow inherits Window {
                     width: 100%;
                     height: 100%;
                     image-fit: cover;
-                    source: root.use_live_wallpaper ? root.live_wallpaper_image :
-                            (root.wallpaper_idx == 0) ? @image-url("assets/wallpapers/misty.jpg") :
-                            (root.wallpaper_idx == 1) ? @image-url("assets/wallpapers/cove.jpg") :
-                            (root.wallpaper_idx == 2) ? @image-url("assets/wallpapers/forest.jpg") :
-                            (root.wallpaper_idx == 3) ? @image-url("assets/wallpapers/valley.jpg") :
-                            (root.wallpaper_idx == 4) ? @image-url("assets/wallpapers/night.jpg") :
-                            (root.wallpaper_idx == 5) ? @image-url("assets/wallpapers/peaks.jpg") :
-                            (root.wallpaper_idx == 6) ? @image-url("assets/wallpapers/bridge.jpg") :
-                            (root.wallpaper_idx == 7) ? @image-url("assets/wallpapers/ridge.jpg") :
-                            (root.wallpaper_idx == 8) ? @image-url("assets/wallpapers/golden.jpg") :
-                            (root.wallpaper_idx == 9) ? @image-url("assets/wallpapers/summit.jpg") :
-                            (root.wallpaper_idx == 10) ? @image-url("assets/wallpapers/goldcoast.jpg") :
-                            (root.wallpaper_idx == 11) ? @image-url("assets/wallpapers/sydney.jpg") :
-                            (root.wallpaper_idx == 12) ? @image-url("assets/wallpapers/amber.jpg") :
-                            (root.wallpaper_idx == 13) ? @image-url("assets/wallpapers/mint.jpg") :
-                            @image-url("assets/wallpapers/alpine.jpg");
+                    source: root.use_live_wallpaper ? root.live_preview_image :
+                            (root.wallpaper_idx == 0) ? @image-url("assets/wallpapers/misty-thumb.jpg") :
+                            (root.wallpaper_idx == 1) ? @image-url("assets/wallpapers/cove-thumb.jpg") :
+                            (root.wallpaper_idx == 2) ? @image-url("assets/wallpapers/forest-thumb.jpg") :
+                            (root.wallpaper_idx == 3) ? @image-url("assets/wallpapers/valley-thumb.jpg") :
+                            (root.wallpaper_idx == 4) ? @image-url("assets/wallpapers/night-thumb.jpg") :
+                            (root.wallpaper_idx == 5) ? @image-url("assets/wallpapers/peaks-thumb.jpg") :
+                            (root.wallpaper_idx == 6) ? @image-url("assets/wallpapers/bridge-thumb.jpg") :
+                            (root.wallpaper_idx == 7) ? @image-url("assets/wallpapers/ridge-thumb.jpg") :
+                            (root.wallpaper_idx == 8) ? @image-url("assets/wallpapers/golden-thumb.jpg") :
+                            (root.wallpaper_idx == 9) ? @image-url("assets/wallpapers/summit-thumb.jpg") :
+                            (root.wallpaper_idx == 10) ? @image-url("assets/wallpapers/goldcoast-thumb.jpg") :
+                            (root.wallpaper_idx == 11) ? @image-url("assets/wallpapers/sydney-thumb.jpg") :
+                            (root.wallpaper_idx == 12) ? @image-url("assets/wallpapers/amber-thumb.jpg") :
+                            (root.wallpaper_idx == 13) ? @image-url("assets/wallpapers/mint-thumb.jpg") :
+                            @image-url("assets/wallpapers/alpine-thumb.jpg");
                 }
 
                 // Mini Top Bar mirroring active state
@@ -1868,7 +1892,6 @@ export component MainWindow inherits Window {
                         width: 198px;
                         height: 68px;
                         border-radius: 16px;
-                        clip: true;
                         background: is_sel ? root.card_focus_fill : root.card_idle_fill;
                         border-width: is_sel ? 1.75px : 1px;
                         border-color: is_sel ? root.card_focus_border : root.card_idle_border;
