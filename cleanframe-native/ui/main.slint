@@ -59,20 +59,33 @@ export component MainWindow inherits Window {
     width: 960px;
     height: 540px;
     default-font-family: (root.current_font == "Newsreader") ? "Newsreader" :
-                         (root.current_font == "Geist") ? "Geist" : "sans-serif";
+                         (root.current_font == "System Sans") ? "sans-serif" : "Geist";
 
-    // Unified Design System Tokens
-    property <color> panel_surface: root.opt_dark ? rgba(18, 21, 28, 0.92) : rgba(28, 33, 42, 0.90);
-    property <color> panel_border: root.opt_contrast ? rgba(255, 255, 255, 0.28) : rgba(255, 255, 255, 0.14);
-    property <color> card_idle_fill: rgba(255, 255, 255, 0.06);
-    property <color> card_idle_border: root.opt_contrast ? rgba(255, 255, 255, 0.16) : rgba(255, 255, 255, 0.09);
-    property <brush> card_focus_fill: @linear-gradient(160deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.12) 100%);
-    property <color> card_focus_border: #ffffff;
+    // Unified Design System Tokens (Adaptive Dark / Frosted Light)
+    property <color> modal_scrim: root.opt_dark ? rgba(6, 8, 12, 0.72) : rgba(16, 20, 28, 0.36);
+    property <color> panel_surface: root.opt_dark ? rgba(18, 21, 28, 0.92) : rgba(242, 244, 248, 0.94);
+    property <color> panel_border: root.opt_dark ?
+        (root.opt_contrast ? rgba(255, 255, 255, 0.30) : rgba(255, 255, 255, 0.14)) :
+        (root.opt_contrast ? rgba(15, 23, 36, 0.28) : rgba(15, 23, 36, 0.12));
+    property <color> card_idle_fill: root.opt_dark ? rgba(255, 255, 255, 0.055) : rgba(15, 23, 36, 0.045);
+    property <color> card_idle_border: root.opt_dark ?
+        (root.opt_contrast ? rgba(255, 255, 255, 0.18) : rgba(255, 255, 255, 0.09)) :
+        (root.opt_contrast ? rgba(15, 23, 36, 0.20) : rgba(15, 23, 36, 0.09));
+    property <brush> card_focus_fill: root.opt_dark ?
+        @linear-gradient(160deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.12) 100%) :
+        #ffffff;
+    property <color> card_focus_border: root.opt_dark ? #ffffff : (root.opt_contrast ? #0F1724 : #0A84FF);
     property <color> accent_blue: #0A84FF;
     property <color> accent_green: #30D158;
-    property <color> text_primary: #ffffff;
-    property <color> text_secondary: rgba(255, 255, 255, 0.68);
-    property <color> text_muted: rgba(255, 255, 255, 0.48);
+    property <color> text_primary: root.opt_dark ? #ffffff : #11161F;
+    property <color> text_secondary: root.opt_dark ? rgba(255, 255, 255, 0.68) : rgba(17, 22, 31, 0.66);
+    property <color> text_muted: root.opt_dark ? rgba(255, 255, 255, 0.48) : rgba(17, 22, 31, 0.46);
+    property <color> text_on_focus_sub: root.opt_dark ? rgba(255, 255, 255, 0.88) : rgba(17, 22, 31, 0.80);
+    property <color> chip_idle_fill: root.opt_dark ? rgba(255, 255, 255, 0.12) : rgba(17, 22, 31, 0.08);
+    property <color> chip_idle_border: root.opt_dark ? rgba(255, 255, 255, 0.20) : rgba(17, 22, 31, 0.14);
+    property <color> switch_track_off: root.opt_dark ? rgba(255, 255, 255, 0.22) : rgba(17, 22, 31, 0.24);
+    property <color> scrollbar_track: root.opt_dark ? rgba(255, 255, 255, 0.08) : rgba(17, 22, 31, 0.09);
+    property <color> scrollbar_thumb: root.opt_dark ? rgba(255, 255, 255, 0.48) : rgba(17, 22, 31, 0.36);
 
     // Smooth Unified Motion Curves (Zero overshoot / jiggle)
     property <duration> slide_duration: root.opt_reduce_motion ? 0ms : 150ms;
@@ -81,8 +94,10 @@ export component MainWindow inherits Window {
     in property <string> clock_text: "1:54";
     in property <string> focused_caption: "Prime Video";
     in property <int> wallpaper_idx: 2; // 0..14 (15 4K Photographic Wallpapers)
+    in property <int> preview_wallpaper_idx: 2;
+    in property <bool> preview_use_live: false;
     in property <string> current_layout: "Dock"; // "List" | "Dock"
-    in property <string> current_font: "Manrope"; // "Manrope" | "Newsreader" | "Geist"
+    in property <string> current_font: "Geist"; // "Geist" | "Newsreader" | "System Sans"
     in property <string> current_material: "Frost";
     in property <string> current_focus_style: "Glass Plate"; // "Glass Plate" | "Round" | "Minimal Type"
     in property <string> current_icon_pack: "CleanFrame default";
@@ -299,17 +314,19 @@ export component MainWindow inherits Window {
         if root.current_layout == "List": Rectangle {
             x: 0px;
             y: 0px;
-            width: 420px;
+            width: 460px;
             height: 100%;
-            background: @linear-gradient(90deg, rgba(2, 6, 10, 0.48) 0%, rgba(2, 6, 10, 0.22) 65%, rgba(2, 6, 10, 0.0) 100%);
+            background: @linear-gradient(90deg, rgba(2, 6, 10, 0.56) 0%, rgba(2, 6, 10, 0.28) 58%, rgba(2, 6, 10, 0.0) 100%);
         }
 
         Rectangle {
             x: 0px;
-            y: 280px;
+            y: 260px;
             width: 100%;
-            height: 260px;
-            background: @linear-gradient(180deg, rgba(2, 6, 10, 0.0) 0%, rgba(2, 6, 10, 0.18) 45%, rgba(2, 6, 10, 0.42) 100%);
+            height: 280px;
+            background: (root.current_layout == "List") ?
+                @linear-gradient(180deg, rgba(2, 6, 10, 0.0) 0%, rgba(2, 6, 10, 0.22) 48%, rgba(2, 6, 10, 0.54) 100%) :
+                @linear-gradient(180deg, rgba(2, 6, 10, 0.0) 0%, rgba(2, 6, 10, 0.18) 45%, rgba(2, 6, 10, 0.42) 100%);
         }
     }
 
@@ -325,7 +342,7 @@ export component MainWindow inherits Window {
             font-size: 42px;
             font-weight: 600;
             letter-spacing: -1px;
-            color: root.text_primary;
+            color: #ffffff;
         }
 
         if (root.current_layout == "List"): Text {
@@ -346,86 +363,131 @@ export component MainWindow inherits Window {
         // ==========================================
         // --- LIST LAYOUT ---
         // ==========================================
-        if root.current_layout == "List": Rectangle {
-            x: 56px;
+        if root.current_layout == "List": list_wrap := Rectangle {
+            property <int> max_scroll: max(0, root.apps.length - 8);
+            property <int> scroll_row: clamp(root.selected_app - 4, 0, list_wrap.max_scroll);
+
+            x: 36px;
             y: 72px;
-            width: 360px;
-            height: 430px;
+            width: 340px;
+            height: 416px;
 
-            if (root.current_focus_style == "Glass Plate"): Rectangle {
-                x: 0px;
-                y: root.anim_list_y;
-                width: 264px;
-                height: 46px;
-                border-radius: 16px;
-                opacity: (root.active_zone == "apps") ? 1.0 : 0.0;
-                background: root.card_focus_fill;
-                border-width: 1.75px;
-                border-color: root.card_focus_border;
+            // Slim Left-Gutter Scroll Indicator when > 8 pinned apps
+            if (list_wrap.max_scroll > 0): Rectangle {
+                property <length> thumb_h: max(48px, 404px * (8.0 / root.apps.length));
+                property <length> travel: max(0px, 404px - thumb_h);
 
-                animate opacity { duration: root.slide_duration; easing: ease-out; }
+                x: 6px;
+                y: 4px;
+                width: 3px;
+                height: 404px;
+                border-radius: 1.5px;
+                background: rgba(255, 255, 255, 0.14);
+
+                Rectangle {
+                    x: 0px;
+                    y: (list_wrap.max_scroll > 0) ? (parent.travel * list_wrap.scroll_row / list_wrap.max_scroll) : 0px;
+                    width: 3px;
+                    height: parent.thumb_h;
+                    border-radius: 1.5px;
+                    background: rgba(255, 255, 255, 0.70);
+
+                    animate y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                }
             }
 
-            if (root.current_focus_style == "Round"): Rectangle {
-                x: 4px;
-                y: root.anim_list_y + 2px;
-                width: 42px;
-                height: 42px;
-                border-radius: 21px;
-                opacity: (root.active_zone == "apps") ? 1.0 : 0.0;
-                background: root.card_focus_fill;
-                border-width: 1.75px;
-                border-color: root.card_focus_border;
+            // Clipped 8-Row Vertical Scrolling Viewport
+            Rectangle {
+                x: 16px;
+                y: 0px;
+                width: 320px;
+                height: 416px;
+                clip: true;
 
-                animate opacity { duration: root.slide_duration; easing: ease-out; }
-            }
+                Rectangle {
+                    x: 0px;
+                    y: -(list_wrap.scroll_row * 52px);
+                    width: parent.width;
+                    height: max(416px, root.apps.length * 52px);
 
-            for app[i] in root.apps: Rectangle {
-                property <bool> is_focused: (root.active_zone == "apps" && root.selected_app == i);
-                x: 0px;
-                y: i * 52px;
-                width: 300px;
-                height: 46px;
+                    animate y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
-                if (app.is_vector && !root.is_custom_icon_pack): Image {
-                    x: 13px;
-                    y: (is_focused && root.current_focus_style == "Minimal Type") ? 9px : 11px;
-                    width: (is_focused && root.current_focus_style == "Minimal Type") ? 28px : 24px;
-                    height: (is_focused && root.current_focus_style == "Minimal Type") ? 28px : 24px;
-                    image-fit: contain;
-                    source: app.icon;
-                    colorize: (root.current_icon_pack == "Full Color") ?
-                        app.brand_color :
-                        (is_focused ? #ffffff : rgba(255, 255, 255, 0.85));
-                }
-                if (!app.is_vector || root.is_custom_icon_pack): Image {
-                    x: 13px;
-                    y: (is_focused && root.current_focus_style == "Minimal Type") ? 9px : 11px;
-                    width: (is_focused && root.current_focus_style == "Minimal Type") ? 28px : 24px;
-                    height: (is_focused && root.current_focus_style == "Minimal Type") ? 28px : 24px;
-                    image-fit: contain;
-                    source: app.icon;
-                }
+                    if (root.current_focus_style == "Glass Plate"): Rectangle {
+                        x: 4px;
+                        y: root.anim_list_y + 1px;
+                        width: 264px;
+                        height: 44px;
+                        border-radius: 15px;
+                        opacity: (root.active_zone == "apps") ? 1.0 : 0.0;
+                        background: @linear-gradient(160deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.10) 100%);
+                        border-width: 1.75px;
+                        border-color: #ffffff;
 
-                Text {
-                    x: 50px;
-                    y: 0px;
-                    width: 210px;
-                    height: parent.height;
-                    vertical-alignment: center;
-                    text: app.name;
-                    font-size: (is_focused && root.current_focus_style == "Minimal Type") ? 23px : 20px;
-                    font-weight: is_focused ? 700 : 500;
-                    color: is_focused ? #ffffff : rgba(255, 255, 255, 0.80);
-                    overflow: elide;
-                }
+                        animate opacity { duration: root.slide_duration; easing: ease-out; }
+                    }
 
-                TouchArea {
-                    width: 100%;
-                    height: 100%;
-                    mouse-cursor: pointer;
-                    clicked => {
-                        root.app_clicked(i);
+                    if (root.current_focus_style == "Round"): Rectangle {
+                        x: 8px;
+                        y: root.anim_list_y + 2px;
+                        width: 42px;
+                        height: 42px;
+                        border-radius: 21px;
+                        opacity: (root.active_zone == "apps") ? 1.0 : 0.0;
+                        background: @linear-gradient(160deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.10) 100%);
+                        border-width: 1.75px;
+                        border-color: #ffffff;
+
+                        animate opacity { duration: root.slide_duration; easing: ease-out; }
+                    }
+
+                    for app[i] in root.apps: Rectangle {
+                        property <bool> is_focused: (root.active_zone == "apps" && root.selected_app == i);
+                        x: 4px;
+                        y: i * 52px;
+                        width: 300px;
+                        height: 46px;
+
+                        if (app.is_vector && !root.is_custom_icon_pack): Image {
+                            x: 13px;
+                            y: (is_focused && root.current_focus_style == "Minimal Type") ? 9px : 11px;
+                            width: (is_focused && root.current_focus_style == "Minimal Type") ? 28px : 24px;
+                            height: (is_focused && root.current_focus_style == "Minimal Type") ? 28px : 24px;
+                            image-fit: contain;
+                            source: app.icon;
+                            colorize: (root.current_icon_pack == "Full Color") ?
+                                app.brand_color :
+                                (is_focused ? #ffffff : rgba(255, 255, 255, 0.84));
+                        }
+                        if (!app.is_vector || root.is_custom_icon_pack): Image {
+                            x: 13px;
+                            y: (is_focused && root.current_focus_style == "Minimal Type") ? 9px : 11px;
+                            width: (is_focused && root.current_focus_style == "Minimal Type") ? 28px : 24px;
+                            height: (is_focused && root.current_focus_style == "Minimal Type") ? 28px : 24px;
+                            image-fit: contain;
+                            source: app.icon;
+                        }
+
+                        Text {
+                            x: 50px;
+                            y: 0px;
+                            width: 210px;
+                            height: parent.height;
+                            vertical-alignment: center;
+                            text: app.name;
+                            font-size: (is_focused && root.current_focus_style == "Minimal Type") ? 23px : 20px;
+                            font-weight: is_focused ? 700 : 500;
+                            color: is_focused ? #ffffff : rgba(255, 255, 255, 0.78);
+                            overflow: elide;
+                        }
+
+                        TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.app_clicked(i);
+                            }
+                        }
                     }
                 }
             }
@@ -434,9 +496,14 @@ export component MainWindow inherits Window {
         // ==========================================
         // --- DOCK LAYOUT (Apple tvOS 26 Home Dock) ---
         // ==========================================
-        if root.current_layout == "Dock": Rectangle {
+        if root.current_layout == "Dock": dock_bar := Rectangle {
+            property <int> max_scroll_slot: max(0, root.apps.length - 5);
+            property <int> scroll_slot: clamp(root.selected_app - 2, 0, dock_bar.max_scroll_slot);
+            property <bool> has_prev: (root.apps.length > 5 && dock_bar.scroll_slot > 0);
+            property <bool> has_next: (root.apps.length > 5 && dock_bar.scroll_slot < dock_bar.max_scroll_slot);
+
             x: (root.width - 780px) / 2;
-            y: 374px;
+            y: 368px;
             width: 780px;
             height: 118px;
 
@@ -446,10 +513,44 @@ export component MainWindow inherits Window {
                 border-radius: 30px;
                 frost_image: root.dock_frost_image;
                 origin_x: (root.width - 780px) / 2;
-                origin_y: 374px;
+                origin_y: 368px;
                 glass_tint: @linear-gradient(155deg, rgba(255, 255, 255, 0.16) 0%, rgba(22, 26, 36, 0.56) 55%, rgba(12, 16, 24, 0.72) 100%);
                 rim_color: rgba(255, 255, 255, 0.24);
                 rim_width: 1px;
+            }
+
+            // Left Overflow Chevron Indicator
+            Text {
+                x: 8px;
+                y: 0px;
+                width: 18px;
+                height: parent.height;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+                text: "‹";
+                font-size: 20px;
+                font-weight: 600;
+                color: rgba(255, 255, 255, 0.72);
+                opacity: dock_bar.has_prev ? 1.0 : 0.0;
+
+                animate opacity { duration: root.slide_duration; easing: ease-out; }
+            }
+
+            // Right Overflow Chevron Indicator
+            Text {
+                x: parent.width - 26px;
+                y: 0px;
+                width: 18px;
+                height: parent.height;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+                text: "›";
+                font-size: 20px;
+                font-weight: 600;
+                color: rgba(255, 255, 255, 0.72);
+                opacity: dock_bar.has_next ? 1.0 : 0.0;
+
+                animate opacity { duration: root.slide_duration; easing: ease-out; }
             }
 
             Rectangle {
@@ -460,7 +561,7 @@ export component MainWindow inherits Window {
                 clip: true;
 
                 Rectangle {
-                    x: -clamp((root.selected_app - 2) * 144px, 0px, max(0px, (root.apps.length - 5) * 144px));
+                    x: -(dock_bar.scroll_slot * 144px);
                     y: 0px;
                     width: max(1152px, root.apps.length * 144px);
                     height: 100px;
@@ -475,9 +576,9 @@ export component MainWindow inherits Window {
                         height: 88px;
                         border-radius: 44px;
                         opacity: (root.active_zone == "apps") ? 1.0 : 0.0;
-                        background: root.card_focus_fill;
+                        background: @linear-gradient(155deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.12) 100%);
                         border-width: 1.75px;
-                        border-color: root.card_focus_border;
+                        border-color: rgba(255, 255, 255, 0.94);
 
                         animate opacity { duration: root.slide_duration; easing: ease-out; }
                     }
@@ -490,45 +591,73 @@ export component MainWindow inherits Window {
 
                         Rectangle {
                             property <bool> is_focused: (root.active_zone == "apps" && root.selected_app == i);
-                            x: is_focused ? 2px : 6px;
-                            y: is_focused ? 4px : 8px;
-                            width: is_focused ? 140px : 132px;
-                            height: is_focused ? 92px : 84px;
-                            border-radius: 18px;
-                            background: is_focused ?
-                                @linear-gradient(155deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.10) 100%) :
-                                @linear-gradient(155deg, rgba(255, 255, 255, 0.08) 0%, rgba(12, 16, 24, 0.58) 100%);
-                            border-width: (is_focused && root.current_focus_style == "Glass Plate") ? 1.75px : 1px;
-                            border-color: (is_focused && root.current_focus_style == "Glass Plate") ?
-                                #ffffff :
-                                rgba(255, 255, 255, 0.14);
+                            property <bool> is_round: (root.current_focus_style == "Round");
+                            property <bool> is_minimal: (root.current_focus_style == "Minimal Type");
+
+                            x: is_round ? 33px : (is_focused ? 2px : 7px);
+                            y: is_round ? 11px : (is_focused ? 4px : 9px);
+                            width: is_round ? 78px : (is_focused ? 140px : 130px);
+                            height: is_round ? 78px : (is_focused ? 92px : 82px);
+                            border-radius: is_round ? 39px : (is_focused ? 22px : 20px);
+                            background: is_minimal ? transparent :
+                                        (is_round && is_focused) ? transparent :
+                                        is_focused ?
+                                            @linear-gradient(155deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.12) 55%, rgba(255, 255, 255, 0.16) 100%) :
+                                            rgba(255, 255, 255, 0.055);
+                            border-width: (is_focused && root.current_focus_style == "Glass Plate") ? 1.75px : 0px;
+                            border-color: rgba(255, 255, 255, 0.94);
 
                             animate x, y, width, height { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                            // Inner top specular edge on focused Glass Plate tile
+                            if (is_focused && root.current_focus_style == "Glass Plate"): Rectangle {
+                                x: 18px;
+                                y: 1.5px;
+                                width: parent.width - 36px;
+                                height: 1.5px;
+                                border-radius: 1px;
+                                background: rgba(255, 255, 255, 0.45);
+                            }
 
                             if (app.is_vector && !root.is_custom_icon_pack): Image {
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
-                                width: is_focused ? 46px : 38px;
-                                height: is_focused ? 46px : 38px;
+                                width: is_focused ? 48px : 36px;
+                                height: is_focused ? 48px : 36px;
                                 image-fit: contain;
+                                opacity: is_focused ? 1.0 : 0.78;
                                 source: app.icon;
                                 colorize: (root.current_icon_pack == "Full Color") ?
                                     app.brand_color :
-                                    (is_focused ? #ffffff : rgba(255, 255, 255, 0.86));
+                                    (is_focused ? #ffffff : rgba(255, 255, 255, 0.88));
 
-                                animate width, height { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                animate width, height, opacity { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                             }
                             if (!app.is_vector || root.is_custom_icon_pack): Image {
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
-                                width: is_focused ? 46px : 38px;
-                                height: is_focused ? 46px : 38px;
+                                width: is_focused ? 48px : 36px;
+                                height: is_focused ? 48px : 36px;
                                 image-fit: contain;
-                                opacity: is_focused ? 1.0 : 0.90;
+                                opacity: is_focused ? 1.0 : 0.78;
                                 source: app.icon;
 
                                 animate width, height, opacity { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                             }
+                        }
+
+                        // Subtle bottom pill indicator in Minimal Type mode
+                        if (root.current_focus_style == "Minimal Type"): Rectangle {
+                            property <bool> is_focused: (root.active_zone == "apps" && root.selected_app == i);
+                            x: (parent.width - 24px) / 2;
+                            y: 86px;
+                            width: 24px;
+                            height: 3px;
+                            border-radius: 1.5px;
+                            background: #ffffff;
+                            opacity: is_focused ? 0.92 : 0.0;
+
+                            animate opacity { duration: root.slide_duration; easing: ease-out; }
                         }
 
                         TouchArea {
@@ -545,13 +674,33 @@ export component MainWindow inherits Window {
 
             if (root.active_zone == "apps" && root.selected_app >= 0 && root.selected_app < root.apps.length): Text {
                 x: 0px;
-                y: 128px;
+                y: 124px;
                 width: parent.width;
                 horizontal-alignment: center;
                 text: root.apps[root.selected_app].name;
                 font-size: 15px;
                 font-weight: 600;
                 color: #ffffff;
+            }
+
+            // Overflow Carousel Position Indicator Dots
+            if (root.apps.length > 5): HorizontalLayout {
+                x: 0px;
+                y: 149px;
+                width: parent.width;
+                height: 6px;
+                alignment: center;
+                spacing: 6px;
+
+                for app[d_i] in root.apps: Rectangle {
+                    property <bool> is_cur: (root.active_zone == "apps" && root.selected_app == d_i);
+                    width: is_cur ? 16px : 5px;
+                    height: 5px;
+                    border-radius: 2.5px;
+                    background: is_cur ? rgba(255, 255, 255, 0.92) : rgba(255, 255, 255, 0.30);
+
+                    animate width, background { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                }
             }
         }
 
@@ -624,9 +773,9 @@ export component MainWindow inherits Window {
                 height: 28px;
                 border-radius: 14px;
                 opacity: (root.active_zone == "inputs") ? 1.0 : 0.0;
-                background: root.card_focus_fill;
+                background: @linear-gradient(160deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.12) 100%);
                 border-width: 1.5px;
-                border-color: root.card_focus_border;
+                border-color: #ffffff;
 
                 animate opacity { duration: root.slide_duration; easing: ease-out; }
             }
@@ -703,9 +852,9 @@ export component MainWindow inherits Window {
                 height: 30px;
                 border-radius: 15px;
                 opacity: (root.active_zone == "util") ? 1.0 : 0.0;
-                background: root.card_focus_fill;
+                background: @linear-gradient(160deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.12) 100%);
                 border-width: 1.5px;
-                border-color: root.card_focus_border;
+                border-color: #ffffff;
 
                 animate opacity { duration: root.slide_duration; easing: ease-out; }
             }
@@ -847,7 +996,7 @@ export component MainWindow inherits Window {
                 origin_x: (root.current_layout == "List") ? 540px : (root.width - 236px) / 2;
                 origin_y: (root.current_layout == "List") ? 284px : 252px;
                 glass_tint: (root.active_zone == "media") ?
-                    root.card_focus_fill :
+                    @linear-gradient(160deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.12) 100%) :
                     @linear-gradient(180deg, rgba(18, 22, 28, 0.72) 0%, rgba(12, 16, 22, 0.80) 100%);
                 rim_color: (root.active_zone == "media") ? #ffffff : rgba(255, 255, 255, 0.20);
                 rim_width: (root.active_zone == "media") ? 1.5px : 1px;
@@ -881,7 +1030,7 @@ export component MainWindow inherits Window {
                 text: root.now_playing_artist;
                 font-size: 9.5px;
                 font-weight: 400;
-                color: root.text_secondary;
+                color: rgba(255, 255, 255, 0.74);
                 overflow: elide;
             }
 
@@ -910,15 +1059,21 @@ export component MainWindow inherits Window {
     // ==========================================
     // 4. ART MODE OVERLAY (Ambient Gallery View)
     // ==========================================
-    if root.art_mode: Rectangle {
+    Rectangle {
         width: 100%;
         height: 100%;
+        opacity: root.art_mode ? 1.0 : 0.0;
+        visible: root.art_mode || (self.opacity > 0.01);
+
+        animate opacity { duration: root.slide_duration; easing: ease-out; }
 
         Rectangle {
             x: 56px;
-            y: root.height - 134px;
+            y: root.art_mode ? (root.height - 134px) : (root.height - 122px);
             width: 468px;
             height: 84px;
+
+            animate y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
             LiquidGlassPanel {
                 width: 100%;
@@ -988,21 +1143,27 @@ export component MainWindow inherits Window {
     // ==========================================
     // 5. UNIFIED SETTINGS SHEET (Apple tvOS 26)
     // ==========================================
-    if root.settings_open: Rectangle {
+    Rectangle {
         width: 100%;
         height: 100%;
-        background: rgba(6, 8, 12, 0.72);
+        opacity: root.settings_open ? 1.0 : 0.0;
+        visible: root.settings_open || (self.opacity > 0.01);
+        background: root.modal_scrim;
+
+        animate opacity { duration: root.slide_duration; easing: ease-out; }
 
         // LEFT PANEL: SETTINGS NAVIGATION (x: 36, w: 432)
         Rectangle {
             x: 36px;
-            y: 28px;
+            y: root.settings_open ? 28px : 40px;
             width: 432px;
             height: 484px;
             border-radius: 24px;
             background: root.panel_surface;
             border-width: 1px;
             border-color: root.panel_border;
+
+            animate y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
             // LEVEL 0: SETTINGS OVERVIEW
             if !root.settings_detail: Rectangle {
@@ -1093,7 +1254,7 @@ export component MainWindow inherits Window {
                             text: s.value;
                             font-size: 11.5px;
                             font-weight: 500;
-                            color: is_sel ? rgba(255, 255, 255, 0.88) : root.text_secondary;
+                            color: is_sel ? root.text_on_focus_sub : root.text_secondary;
                             overflow: elide;
                         }
 
@@ -1107,7 +1268,7 @@ export component MainWindow inherits Window {
                             text: "›";
                             font-size: 18px;
                             font-weight: 600;
-                            color: is_sel ? #ffffff : root.text_muted;
+                            color: is_sel ? root.text_primary : root.text_muted;
                         }
 
                         TouchArea {
@@ -1266,7 +1427,7 @@ export component MainWindow inherits Window {
                             height: 14px;
                             border-radius: 7px;
                             border-width: 1.5px;
-                            border-color: opt.active ? root.accent_green : rgba(255, 255, 255, 0.40);
+                            border-color: opt.active ? root.accent_green : root.switch_track_off;
                             background: transparent;
 
                             if opt.active: Rectangle {
@@ -1309,7 +1470,7 @@ export component MainWindow inherits Window {
                             text: opt.desc;
                             font-size: 10.5px;
                             font-weight: 400;
-                            color: is_sel ? rgba(255, 255, 255, 0.84) : root.text_secondary;
+                            color: is_sel ? root.text_on_focus_sub : root.text_secondary;
                             overflow: elide;
                         }
 
@@ -1320,9 +1481,13 @@ export component MainWindow inherits Window {
                             width: 102px;
                             height: 24px;
                             border-radius: 12px;
-                            background: opt.active ? rgba(10, 132, 255, 0.30) : rgba(255, 255, 255, 0.12);
+                            background: opt.active ?
+                                (root.opt_dark ? rgba(10, 132, 255, 0.30) : rgba(10, 132, 255, 0.14)) :
+                                root.chip_idle_fill;
                             border-width: 1px;
-                            border-color: opt.active ? rgba(10, 132, 255, 0.70) : rgba(255, 255, 255, 0.20);
+                            border-color: opt.active ?
+                                (root.opt_dark ? rgba(10, 132, 255, 0.70) : rgba(10, 132, 255, 0.55)) :
+                                root.chip_idle_border;
 
                             Text {
                                 x: 6px;
@@ -1334,7 +1499,7 @@ export component MainWindow inherits Window {
                                 text: opt.value_text;
                                 font-size: 10px;
                                 font-weight: 600;
-                                color: #ffffff;
+                                color: opt.active ? (root.opt_dark ? #ffffff : #0055CC) : root.text_primary;
                                 overflow: elide;
                             }
                         }
@@ -1346,7 +1511,7 @@ export component MainWindow inherits Window {
                             width: 38px;
                             height: 22px;
                             border-radius: 11px;
-                            background: opt.active ? root.accent_green : rgba(255, 255, 255, 0.22);
+                            background: opt.active ? root.accent_green : root.switch_track_off;
 
                             Rectangle {
                                 x: opt.active ? 18px : 2px;
@@ -1355,6 +1520,8 @@ export component MainWindow inherits Window {
                                 height: 18px;
                                 border-radius: 9px;
                                 background: #ffffff;
+                                border-width: root.opt_dark ? 0px : 0.75px;
+                                border-color: rgba(17, 22, 31, 0.14);
 
                                 animate x { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                             }
@@ -1367,9 +1534,9 @@ export component MainWindow inherits Window {
                             width: 76px;
                             height: 24px;
                             border-radius: 12px;
-                            background: is_sel ? root.accent_blue : rgba(255, 255, 255, 0.14);
+                            background: is_sel ? root.accent_blue : root.chip_idle_fill;
                             border-width: 1px;
-                            border-color: is_sel ? rgba(255, 255, 255, 0.45) : rgba(255, 255, 255, 0.22);
+                            border-color: is_sel ? (root.opt_dark ? rgba(255, 255, 255, 0.45) : root.accent_blue) : root.chip_idle_border;
 
                             Text {
                                 width: 100%;
@@ -1379,7 +1546,7 @@ export component MainWindow inherits Window {
                                 text: "Fetch ›";
                                 font-size: 10px;
                                 font-weight: 600;
-                                color: #ffffff;
+                                color: is_sel ? #ffffff : root.text_primary;
                             }
                         }
 
@@ -1394,7 +1561,7 @@ export component MainWindow inherits Window {
                             text: "›";
                             font-size: 18px;
                             font-weight: 600;
-                            color: is_sel ? #ffffff : root.text_muted;
+                            color: is_sel ? root.text_primary : root.text_muted;
                         }
 
                         TouchArea {
@@ -1425,13 +1592,15 @@ export component MainWindow inherits Window {
         // RIGHT PANEL: LIVE INTERACTIVE PREVIEW (x: 492, w: 432)
         Rectangle {
             x: 492px;
-            y: 28px;
+            y: root.settings_open ? 28px : 40px;
             width: 432px;
             height: 484px;
             border-radius: 24px;
             background: root.panel_surface;
             border-width: 1px;
             border-color: root.panel_border;
+
+            animate y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
             // Header matching Left Panel
             Text {
@@ -1468,27 +1637,50 @@ export component MainWindow inherits Window {
                     width: 100%;
                     height: 100%;
                     image-fit: cover;
-                    source: root.use_live_wallpaper ? root.live_preview_image :
-                            (root.wallpaper_idx == 0) ? @image-url("assets/wallpapers/misty-thumb.jpg") :
-                            (root.wallpaper_idx == 1) ? @image-url("assets/wallpapers/cove-thumb.jpg") :
-                            (root.wallpaper_idx == 2) ? @image-url("assets/wallpapers/forest-thumb.jpg") :
-                            (root.wallpaper_idx == 3) ? @image-url("assets/wallpapers/valley-thumb.jpg") :
-                            (root.wallpaper_idx == 4) ? @image-url("assets/wallpapers/night-thumb.jpg") :
-                            (root.wallpaper_idx == 5) ? @image-url("assets/wallpapers/peaks-thumb.jpg") :
-                            (root.wallpaper_idx == 6) ? @image-url("assets/wallpapers/bridge-thumb.jpg") :
-                            (root.wallpaper_idx == 7) ? @image-url("assets/wallpapers/ridge-thumb.jpg") :
-                            (root.wallpaper_idx == 8) ? @image-url("assets/wallpapers/golden-thumb.jpg") :
-                            (root.wallpaper_idx == 9) ? @image-url("assets/wallpapers/summit-thumb.jpg") :
-                            (root.wallpaper_idx == 10) ? @image-url("assets/wallpapers/goldcoast-thumb.jpg") :
-                            (root.wallpaper_idx == 11) ? @image-url("assets/wallpapers/sydney-thumb.jpg") :
-                            (root.wallpaper_idx == 12) ? @image-url("assets/wallpapers/amber-thumb.jpg") :
-                            (root.wallpaper_idx == 13) ? @image-url("assets/wallpapers/mint-thumb.jpg") :
+                    source: root.preview_use_live ? root.live_preview_image :
+                            (root.preview_wallpaper_idx == 0) ? @image-url("assets/wallpapers/misty-thumb.jpg") :
+                            (root.preview_wallpaper_idx == 1) ? @image-url("assets/wallpapers/cove-thumb.jpg") :
+                            (root.preview_wallpaper_idx == 2) ? @image-url("assets/wallpapers/forest-thumb.jpg") :
+                            (root.preview_wallpaper_idx == 3) ? @image-url("assets/wallpapers/valley-thumb.jpg") :
+                            (root.preview_wallpaper_idx == 4) ? @image-url("assets/wallpapers/night-thumb.jpg") :
+                            (root.preview_wallpaper_idx == 5) ? @image-url("assets/wallpapers/peaks-thumb.jpg") :
+                            (root.preview_wallpaper_idx == 6) ? @image-url("assets/wallpapers/bridge-thumb.jpg") :
+                            (root.preview_wallpaper_idx == 7) ? @image-url("assets/wallpapers/ridge-thumb.jpg") :
+                            (root.preview_wallpaper_idx == 8) ? @image-url("assets/wallpapers/golden-thumb.jpg") :
+                            (root.preview_wallpaper_idx == 9) ? @image-url("assets/wallpapers/summit-thumb.jpg") :
+                            (root.preview_wallpaper_idx == 10) ? @image-url("assets/wallpapers/goldcoast-thumb.jpg") :
+                            (root.preview_wallpaper_idx == 11) ? @image-url("assets/wallpapers/sydney-thumb.jpg") :
+                            (root.preview_wallpaper_idx == 12) ? @image-url("assets/wallpapers/amber-thumb.jpg") :
+                            (root.preview_wallpaper_idx == 13) ? @image-url("assets/wallpapers/mint-thumb.jpg") :
                             @image-url("assets/wallpapers/alpine-thumb.jpg");
                 }
 
-                // Mini Top Bar mirroring active state
+                // Miniature Edge Contrast Scrims mirroring Home legibility
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 100%;
+                    height: 64px;
+                    background: @linear-gradient(180deg, rgba(2, 6, 10, 0.50) 0%, rgba(2, 6, 10, 0.0) 100%);
+                }
+                if (root.current_layout == "List"): Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 185px;
+                    height: 100%;
+                    background: @linear-gradient(90deg, rgba(2, 6, 10, 0.56) 0%, rgba(2, 6, 10, 0.24) 62%, rgba(2, 6, 10, 0.0) 100%);
+                }
+                Rectangle {
+                    x: 0px;
+                    y: 120px;
+                    width: 100%;
+                    height: 100px;
+                    background: @linear-gradient(180deg, rgba(2, 6, 10, 0.0) 0%, rgba(2, 6, 10, 0.48) 100%);
+                }
+
+                // Mini Header Clock (left in Dock mode, top-right in List mode)
                 Text {
-                    x: 16px;
+                    x: (root.current_layout == "Dock") ? 16px : (parent.width - self.width - 16px);
                     y: 11px;
                     text: root.clock_text;
                     font-size: 16px;
@@ -1496,19 +1688,29 @@ export component MainWindow inherits Window {
                     color: #ffffff;
                 }
 
+                if (root.current_layout == "List" && root.apps.length > 2): Text {
+                    x: parent.width - self.width - 16px;
+                    y: 30px;
+                    text: root.apps[2].name;
+                    font-size: 7.5px;
+                    font-weight: 500;
+                    color: rgba(255, 255, 255, 0.88);
+                }
+
+                // Mini Input Capsule (top-left in Dock mode, bottom-right in List mode)
                 if (root.selected_input >= 0 && root.selected_input < root.inputs.length): Rectangle {
-                    x: 62px;
-                    y: 12px;
-                    width: 48px;
-                    height: 16px;
-                    border-radius: 8px;
+                    x: (root.current_layout == "Dock") ? 62px : (parent.width - 56px);
+                    y: (root.current_layout == "Dock") ? 12px : 148px;
+                    width: 40px;
+                    height: 15px;
+                    border-radius: 7.5px;
                     background: rgba(16, 20, 28, 0.65);
                     border-width: 0.75px;
                     border-color: rgba(255, 255, 255, 0.22);
 
                     Image {
-                        x: 6px;
-                        y: 4px;
+                        x: 5px;
+                        y: 3.5px;
                         width: 8px;
                         height: 8px;
                         image-fit: contain;
@@ -1516,46 +1718,93 @@ export component MainWindow inherits Window {
                         colorize: #ffffff;
                     }
                     Text {
-                        x: 16px;
+                        x: 15px;
                         y: 0px;
-                        width: 28px;
-                        height: 16px;
+                        width: 22px;
+                        height: 15px;
                         vertical-alignment: center;
                         text: "Input";
-                        font-size: 7px;
+                        font-size: 6.5px;
                         font-weight: 600;
                         color: #ffffff;
                     }
                 }
 
-                // Mini Control Center Icons (3 tools)
-                for m_idx in 3: Rectangle {
-                    x: parent.width - 61px + m_idx * 17px;
+                // Mini Control Center (Top-Right icons in Dock mode)
+                if (root.current_layout == "Dock"): Rectangle {
+                    x: parent.width - 61px;
                     y: 12px;
-                    width: 14px;
+                    width: 48px;
                     height: 14px;
-                    border-radius: 7px;
-                    background: rgba(16, 20, 28, 0.56);
-                    border-width: 0.75px;
-                    border-color: rgba(255, 255, 255, 0.28);
 
-                    Image {
-                        x: 3px;
-                        y: 3px;
-                        width: 8px;
-                        height: 8px;
-                        image-fit: contain;
-                        source: (m_idx == 0) ? @image-url("assets/icons/art.svg") :
-                                (m_idx == 1) ? @image-url("assets/icons/apps.svg") :
-                                @image-url("assets/icons/settings.svg");
-                        colorize: #ffffff;
+                    for m_idx in 3: Rectangle {
+                        x: m_idx * 17px;
+                        y: 0px;
+                        width: 14px;
+                        height: 14px;
+                        border-radius: 7px;
+                        background: rgba(16, 20, 28, 0.56);
+                        border-width: 0.75px;
+                        border-color: rgba(255, 255, 255, 0.28);
+
+                        Image {
+                            x: 3px;
+                            y: 3px;
+                            width: 8px;
+                            height: 8px;
+                            image-fit: contain;
+                            source: (m_idx == 0) ? @image-url("assets/icons/art.svg") :
+                                    (m_idx == 1) ? @image-url("assets/icons/apps.svg") :
+                                    @image-url("assets/icons/settings.svg");
+                            colorize: #ffffff;
+                        }
+                    }
+                }
+
+                // Mini Bottom-Right Utilities (List mode)
+                if (root.current_layout == "List"): Rectangle {
+                    x: parent.width - 74px;
+                    y: 168px;
+                    width: 58px;
+                    height: 38px;
+
+                    for m_lbl[u_i] in ["Art Mode", "All apps", "Settings"]: Rectangle {
+                        x: 0px;
+                        y: u_i * 13px;
+                        width: 58px;
+                        height: 11px;
+
+                        Text {
+                            x: 0px;
+                            y: 0px;
+                            width: 45px;
+                            height: 11px;
+                            vertical-alignment: center;
+                            horizontal-alignment: right;
+                            text: m_lbl;
+                            font-size: 6.5px;
+                            font-weight: 500;
+                            color: rgba(255, 255, 255, 0.88);
+                        }
+
+                        Image {
+                            x: 49px;
+                            y: 1.5px;
+                            width: 8px;
+                            height: 8px;
+                            image-fit: contain;
+                            source: (u_i == 0) ? @image-url("assets/icons/art.svg") :
+                                    (u_i == 1) ? @image-url("assets/icons/apps.svg") :
+                                    @image-url("assets/icons/settings.svg");
+                            colorize: #ffffff;
+                        }
                     }
                 }
 
                 // Mini Dock Mode
                 if (root.current_layout == "Dock"): Rectangle {
                     x: (parent.width - 322px) / 2;
-                    y: 146px;
+                    y: 144px;
                     width: 322px;
                     height: 50px;
                     border-radius: 14px;
@@ -1565,93 +1814,145 @@ export component MainWindow inherits Window {
 
                     for app[i] in root.apps: Rectangle {
                         if (i < 5): Rectangle {
-                            x: (i == 2) ? (9px + i * 61px - 1px) : (9px + i * 61px);
-                            y: (i == 2) ? 4px : 6px;
-                            width: (i == 2) ? 60px : 56px;
-                            height: (i == 2) ? 42px : 38px;
-                            border-radius: 9px;
-                            background: (i == 2) ? rgba(255, 255, 255, 0.22) : rgba(12, 16, 24, 0.65);
-                            border-width: (i == 2) ? 1.5px : 0.75px;
-                            border-color: (i == 2) ? #ffffff : rgba(255, 255, 255, 0.16);
+                            property <bool> is_mini_sel: (i == 2);
+                            property <bool> is_round: (root.current_focus_style == "Round");
+                            property <bool> is_minimal: (root.current_focus_style == "Minimal Type");
+                            x: is_round ? (9px + i * 61px + 9px) : (is_mini_sel ? (9px + i * 61px - 1px) : (9px + i * 61px));
+                            y: is_round ? 6px : (is_mini_sel ? 4px : 7px);
+                            width: is_round ? 38px : (is_mini_sel ? 60px : 56px);
+                            height: is_round ? 38px : (is_mini_sel ? 42px : 36px);
+                            border-radius: is_round ? 19px : 10px;
+                            background: is_minimal ? transparent :
+                                        is_mini_sel ? rgba(255, 255, 255, 0.24) :
+                                        rgba(255, 255, 255, 0.06);
+                            border-width: (is_mini_sel && !is_minimal) ? 1.25px : 0px;
+                            border-color: #ffffff;
 
                             if (app.is_vector && !root.is_custom_icon_pack): Image {
-                                x: (parent.width - 18px) / 2;
-                                y: (parent.height - 18px) / 2;
-                                width: 18px;
-                                height: 18px;
+                                x: (parent.width - (is_mini_sel ? 20px : 16px)) / 2;
+                                y: (parent.height - (is_mini_sel ? 20px : 16px)) / 2;
+                                width: is_mini_sel ? 20px : 16px;
+                                height: is_mini_sel ? 20px : 16px;
+                                opacity: is_mini_sel ? 1.0 : 0.78;
                                 image-fit: contain;
                                 colorize: (root.current_icon_pack == "Full Color") ? app.brand_color : #ffffff;
                                 source: app.icon;
                             }
                             if (!app.is_vector || root.is_custom_icon_pack): Image {
-                                x: (parent.width - 18px) / 2;
-                                y: (parent.height - 18px) / 2;
-                                width: 18px;
-                                height: 18px;
+                                x: (parent.width - (is_mini_sel ? 20px : 16px)) / 2;
+                                y: (parent.height - (is_mini_sel ? 20px : 16px)) / 2;
+                                width: is_mini_sel ? 20px : 16px;
+                                height: is_mini_sel ? 20px : 16px;
+                                opacity: is_mini_sel ? 1.0 : 0.78;
                                 image-fit: contain;
                                 source: app.icon;
                             }
                         }
                     }
+
+                    if (root.apps.length > 5): Text {
+                        x: parent.width - 11px;
+                        y: 0px;
+                        width: 9px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                        text: "›";
+                        font-size: 9px;
+                        font-weight: 700;
+                        color: rgba(255, 255, 255, 0.70);
+                    }
                 }
 
                 if (root.current_layout == "Dock" && root.apps.length > 2): Text {
                     x: 0px;
-                    y: 201px;
+                    y: 197px;
                     width: parent.width;
                     horizontal-alignment: center;
                     text: root.apps[2].name;
-                    font-size: 9px;
+                    font-size: 8.5px;
                     font-weight: 600;
                     color: #ffffff;
                 }
 
-                // Mini List Mode
+                if (root.current_layout == "Dock" && root.apps.length > 5): HorizontalLayout {
+                    x: 0px;
+                    y: 210px;
+                    width: parent.width;
+                    height: 4px;
+                    alignment: center;
+                    spacing: 3px;
+
+                    for app[d_i] in root.apps: Rectangle {
+                        width: (d_i == 2) ? 8px : 3px;
+                        height: 3px;
+                        border-radius: 1.5px;
+                        background: (d_i == 2) ? rgba(255, 255, 255, 0.90) : rgba(255, 255, 255, 0.30);
+                    }
+                }
+
+                // Mini List Mode (respecting Glass Plate / Round / Minimal Type)
                 if (root.current_layout == "List"): Rectangle {
                     x: 18px;
-                    y: 44px;
+                    y: 30px;
                     width: 154px;
-                    height: 162px;
+                    height: 176px;
 
                     for app[i] in root.apps: Rectangle {
-                        if (i < 6): Rectangle {
+                        if (i < 7): Rectangle {
+                            property <bool> is_mini_sel: (i == 2);
+                            property <bool> is_glass: (root.current_focus_style == "Glass Plate");
+                            property <bool> is_round: (root.current_focus_style == "Round");
+                            property <bool> is_minimal: (root.current_focus_style == "Minimal Type");
+
                             x: 0px;
-                            y: i * 25px;
-                            width: 146px;
+                            y: i * 24px;
+                            width: 144px;
                             height: 21px;
-                            border-radius: 6px;
-                            background: (i == 2) ? rgba(255, 255, 255, 0.22) : transparent;
-                            border-width: (i == 2) ? 1px : 0px;
+                            border-radius: 7px;
+                            background: (is_mini_sel && is_glass) ? rgba(255, 255, 255, 0.22) : transparent;
+                            border-width: (is_mini_sel && is_glass) ? 1px : 0px;
                             border-color: #ffffff;
 
+                            if (is_mini_sel && is_round): Rectangle {
+                                x: 3px;
+                                y: 1px;
+                                width: 19px;
+                                height: 19px;
+                                border-radius: 9.5px;
+                                background: rgba(255, 255, 255, 0.22);
+                                border-width: 1px;
+                                border-color: #ffffff;
+                            }
+
                             if (app.is_vector && !root.is_custom_icon_pack): Image {
-                                x: 6px;
-                                y: 3px;
-                                width: 15px;
-                                height: 15px;
+                                x: 5px;
+                                y: (is_mini_sel && is_minimal) ? 3px : 4px;
+                                width: (is_mini_sel && is_minimal) ? 15px : 13px;
+                                height: (is_mini_sel && is_minimal) ? 15px : 13px;
                                 image-fit: contain;
                                 colorize: (root.current_icon_pack == "Full Color") ? app.brand_color : #ffffff;
                                 source: app.icon;
                             }
                             if (!app.is_vector || root.is_custom_icon_pack): Image {
-                                x: 6px;
-                                y: 3px;
-                                width: 15px;
-                                height: 15px;
+                                x: 5px;
+                                y: (is_mini_sel && is_minimal) ? 3px : 4px;
+                                width: (is_mini_sel && is_minimal) ? 15px : 13px;
+                                height: (is_mini_sel && is_minimal) ? 15px : 13px;
                                 image-fit: contain;
                                 source: app.icon;
                             }
 
                             Text {
-                                x: 26px;
+                                x: 25px;
                                 y: 0px;
                                 width: 112px;
                                 height: parent.height;
                                 vertical-alignment: center;
                                 text: app.name;
-                                font-size: 9px;
-                                font-weight: (i == 2) ? 700 : 500;
-                                color: #ffffff;
+                                font-size: (is_mini_sel && is_minimal) ? 10px : 9px;
+                                font-weight: is_mini_sel ? 700 : 500;
+                                color: is_mini_sel ? #ffffff : rgba(255, 255, 255, 0.80);
                                 overflow: elide;
                             }
                         }
@@ -1663,7 +1964,7 @@ export component MainWindow inherits Window {
                     height: 100%;
                     border-radius: 14px;
                     border-width: 1px;
-                    border-color: rgba(255, 255, 255, 0.22);
+                    border-color: root.panel_border;
                 }
             }
 
@@ -1791,14 +2092,18 @@ export component MainWindow inherits Window {
     // ==========================================
     // 6. ALL APPLICATIONS STUDIO
     // ==========================================
-    if root.all_apps_open: Rectangle {
+    Rectangle {
         width: 100%;
         height: 100%;
-        background: rgba(6, 8, 12, 0.72);
+        opacity: root.all_apps_open ? 1.0 : 0.0;
+        visible: root.all_apps_open || (self.opacity > 0.01);
+        background: root.modal_scrim;
+
+        animate opacity { duration: root.slide_duration; easing: ease-out; }
 
         Rectangle {
             x: 36px;
-            y: 28px;
+            y: root.all_apps_open ? 28px : 40px;
             width: root.width - 72px;
             height: root.height - 56px;
             border-radius: 24px;
@@ -1806,11 +2111,13 @@ export component MainWindow inherits Window {
             border-width: 1px;
             border-color: root.panel_border;
 
-            // Header Bar
+            animate y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+            // Header Bar (aligned with 4-column grid at x: 28px..848px)
             Rectangle {
                 x: 28px;
                 y: 20px;
-                width: parent.width - 56px;
+                width: 820px;
                 height: 50px;
 
                 Text {
@@ -1856,31 +2163,47 @@ export component MainWindow inherits Window {
             }
 
             // Apps Grid: Exact 4 rows visible (3 * 80 + 68 = 308px inside 312px viewport)
-            Rectangle {
+            all_apps_grid := Rectangle {
+                property <int> total_rows: Math.ceil(root.all_apps_list.length / 4);
+                property <int> max_scroll_rows: max(0, all_apps_grid.total_rows - 4);
+                property <int> scroll_row: clamp(Math.floor(root.selected_all_app / 4) - 1, 0, all_apps_grid.max_scroll_rows);
+
                 x: 28px;
                 y: 84px;
-                width: parent.width - 56px;
+                width: 820px;
                 height: 312px;
                 clip: true;
 
                 Rectangle {
                     x: 0px;
-                    y: -clamp((Math.floor(root.selected_all_app / 4) - 1) * 80px, 0px, 2400px);
+                    y: -(all_apps_grid.scroll_row * 80px);
                     width: 100%;
-                    height: (Math.ceil(root.all_apps_list.length / 4) + 1) * 80px;
+                    height: max(312px, all_apps_grid.total_rows * 80px);
 
                     animate y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
                     for app[i] in root.all_apps_list: Rectangle {
                         property <bool> is_sel: (root.selected_all_app == i);
-                        x: Math.mod(i, 4) * 210px;
+                        property <bool> show_badge: (app.in_dock || is_sel);
+
+                        x: Math.mod(i, 4) * 208px;
                         y: Math.floor(i / 4) * 80px;
-                        width: 198px;
+                        width: 196px;
                         height: 68px;
                         border-radius: 16px;
                         background: is_sel ? root.card_focus_fill : root.card_idle_fill;
                         border-width: is_sel ? 1.75px : 1px;
                         border-color: is_sel ? root.card_focus_border : root.card_idle_border;
+
+                        // Inner top specular edge on focused card
+                        if is_sel: Rectangle {
+                            x: 16px;
+                            y: 1.5px;
+                            width: parent.width - 32px;
+                            height: 1px;
+                            border-radius: 0.5px;
+                            background: rgba(255, 255, 255, 0.45);
+                        }
 
                         if (app.is_vector && !root.is_custom_icon_pack): Image {
                             x: 12px;
@@ -1888,8 +2211,9 @@ export component MainWindow inherits Window {
                             width: 32px;
                             height: 32px;
                             image-fit: contain;
+                            opacity: is_sel ? 1.0 : 0.88;
                             source: app.icon;
-                            colorize: (root.current_icon_pack == "Full Color") ? app.brand_color : #ffffff;
+                            colorize: (root.current_icon_pack == "Full Color") ? app.brand_color : root.text_primary;
                         }
                         if (!app.is_vector || root.is_custom_icon_pack): Image {
                             x: 12px;
@@ -1897,13 +2221,14 @@ export component MainWindow inherits Window {
                             width: 32px;
                             height: 32px;
                             image-fit: contain;
+                            opacity: is_sel ? 1.0 : 0.88;
                             source: app.icon;
                         }
 
                         Text {
                             x: 52px;
                             y: 15px;
-                            width: parent.width - 104px;
+                            width: show_badge ? (parent.width - 106px) : (parent.width - 64px);
                             text: app.name;
                             font-size: 12.5px;
                             font-weight: 600;
@@ -1914,21 +2239,21 @@ export component MainWindow inherits Window {
                         Text {
                             x: 52px;
                             y: 35px;
-                            width: parent.width - 104px;
-                            text: app.pkg;
+                            width: show_badge ? (parent.width - 106px) : (parent.width - 64px);
+                            text: is_sel ? app.pkg : (app.in_dock ? "Pinned on Home" : "TV Application");
                             font-size: 9.5px;
                             font-weight: 400;
-                            color: is_sel ? rgba(255, 255, 255, 0.78) : root.text_muted;
+                            color: is_sel ? root.text_on_focus_sub : root.text_muted;
                             overflow: elide;
                         }
 
-                        Rectangle {
+                        if show_badge: Rectangle {
                             x: parent.width - 48px;
-                            y: (parent.height - 20px) / 2;
-                            width: 40px;
-                            height: 20px;
-                            border-radius: 10px;
-                            background: app.in_dock ? root.accent_blue : rgba(255, 255, 255, 0.12);
+                            y: (parent.height - 18px) / 2;
+                            width: 36px;
+                            height: 18px;
+                            border-radius: 9px;
+                            background: app.in_dock ? root.accent_blue : root.chip_idle_fill;
 
                             Text {
                                 width: 100%;
@@ -1936,9 +2261,9 @@ export component MainWindow inherits Window {
                                 vertical-alignment: center;
                                 horizontal-alignment: center;
                                 text: app.in_dock ? "Dock" : "+ Add";
-                                font-size: 9px;
+                                font-size: 8.5px;
                                 font-weight: 700;
-                                color: #ffffff;
+                                color: app.in_dock ? #ffffff : root.text_primary;
                             }
                         }
 
@@ -1951,6 +2276,30 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
+                }
+            }
+
+            // Minimal Right-Edge Scrollbar Track & Thumb (shown when > 4 rows)
+            if (all_apps_grid.max_scroll_rows > 0): Rectangle {
+                property <length> thumb_h: max(40px, 304px * (4.0 / all_apps_grid.total_rows));
+                property <length> travel: max(0px, 304px - thumb_h);
+
+                x: parent.width - 20px;
+                y: 86px;
+                width: 4px;
+                height: 304px;
+                border-radius: 2px;
+                background: root.scrollbar_track;
+
+                Rectangle {
+                    x: 0px;
+                    y: (all_apps_grid.max_scroll_rows > 0) ? (parent.travel * all_apps_grid.scroll_row / all_apps_grid.max_scroll_rows) : 0px;
+                    width: 4px;
+                    height: parent.thumb_h;
+                    border-radius: 2px;
+                    background: root.scrollbar_thumb;
+
+                    animate y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 }
             }
 
@@ -1969,20 +2318,26 @@ export component MainWindow inherits Window {
             // ==========================================
             // UNIFIED ACTION SHEET POPOVER
             // ==========================================
-            if root.all_apps_action_open: Rectangle {
+            Rectangle {
                 width: 100%;
                 height: 100%;
-                background: rgba(6, 8, 12, 0.72);
+                opacity: root.all_apps_action_open ? 1.0 : 0.0;
+                visible: root.all_apps_action_open || (self.opacity > 0.01);
+                background: root.modal_scrim;
+
+                animate opacity { duration: root.slide_duration; easing: ease-out; }
 
                 Rectangle {
                     x: (parent.width - 392px) / 2;
-                    y: (parent.height - 238px) / 2;
+                    y: root.all_apps_action_open ? ((parent.height - 238px) / 2) : ((parent.height - 218px) / 2);
                     width: 392px;
                     height: 238px;
                     border-radius: 24px;
                     background: root.panel_surface;
                     border-width: 1px;
                     border-color: root.panel_border;
+
+                    animate y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
                     // Header
                     Rectangle {
@@ -2009,7 +2364,7 @@ export component MainWindow inherits Window {
                                 image-fit: contain;
                                 source: root.all_apps_list[root.selected_all_app].icon;
                                 colorize: (root.current_icon_pack == "Full Color") ?
-                                    root.all_apps_list[root.selected_all_app].brand_color : #ffffff;
+                                    root.all_apps_list[root.selected_all_app].brand_color : root.text_primary;
                             }
                             if (root.selected_all_app < root.all_apps_list.length && (!root.all_apps_list[root.selected_all_app].is_vector || root.is_custom_icon_pack)): Image {
                                 x: 6px;
@@ -2062,7 +2417,7 @@ export component MainWindow inherits Window {
                                 font-size: 10px;
                                 font-weight: 600;
                                 color: (root.selected_all_app < root.all_apps_list.length && root.all_apps_list[root.selected_all_app].in_dock) ?
-                                    root.accent_green : root.text_secondary;
+                                    (root.opt_dark ? root.accent_green : #15803D) : root.text_secondary;
                             }
                         }
                     }
@@ -2100,7 +2455,7 @@ export component MainWindow inherits Window {
                             text: "›";
                             font-size: 18px;
                             font-weight: 600;
-                            color: is_sel ? #ffffff : root.text_muted;
+                            color: is_sel ? root.text_primary : root.text_muted;
                         }
 
                         TouchArea {
@@ -2147,7 +2502,7 @@ export component MainWindow inherits Window {
                             text: "›";
                             font-size: 18px;
                             font-weight: 600;
-                            color: is_sel ? #ffffff : root.text_muted;
+                            color: is_sel ? root.text_primary : root.text_muted;
                         }
 
                         TouchArea {

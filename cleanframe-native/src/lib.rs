@@ -339,8 +339,8 @@ fn load_prefs_and_restore(win: &MainWindow, app: &slint::android::AndroidApp, s:
                 "typography" => {
                     s.typography = match v {
                         "Newsreader" => "Newsreader",
-                        "Geist" => "Geist",
-                        _ => "Manrope",
+                        "System Sans" | "Roboto" => "System Sans",
+                        _ => "Geist",
                     };
                 }
                 "focus_style" => {
@@ -2030,7 +2030,7 @@ fn android_main(app: slint::android::AndroidApp) {
         appearance_focus_index: 3, // Focus on Refraction Slider!
         blur_level: 1,
         layout_mode: "Dock",
-        typography: "Manrope",
+        typography: "Geist",
         material: "Clear",
         focus_style: "Glass Plate",
         icon_pack: "CleanFrame default".to_string(),
@@ -2361,7 +2361,7 @@ fn android_main(app: slint::android::AndroidApp) {
             } else {
                 // List Mode
                 if s.active_zone == "apps" {
-                    if s.selected_app < 7 {
+                    if s.selected_app + 1 < s.dock_indices.len() {
                         s.selected_app += 1;
                     }
                 } else if s.active_zone == "media" {
@@ -2543,9 +2543,9 @@ fn android_main(app: slint::android::AndroidApp) {
                             }
                             _ => {
                                 s.typography = match s.typography {
-                                    "Manrope" => "Newsreader",
-                                    "Newsreader" => "Geist",
-                                    _ => "Manrope",
+                                    "Geist" => "Newsreader",
+                                    "Newsreader" => "System Sans",
+                                    _ => "Geist",
                                 };
                             }
                         }
@@ -2587,16 +2587,15 @@ fn android_main(app: slint::android::AndroidApp) {
             } else {
                 // List Mode
                 if s.active_zone == "apps" {
-                    if s.selected_app < 5 {
+                    let max_list_scroll = s.dock_indices.len().saturating_sub(8);
+                    let list_scroll = s.selected_app.saturating_sub(4).min(max_list_scroll);
+                    let vis_row = s.selected_app.saturating_sub(list_scroll);
+                    if vis_row < 5 {
                         s.active_zone = "inputs";
                         s.selected_input = 0;
                     } else {
                         s.active_zone = "util";
-                        if s.selected_app >= 6 {
-                            s.selected_util = 2; // Settings
-                        } else {
-                            s.selected_util = 0;
-                        }
+                        s.selected_util = if vis_row >= 6 { 2 } else { 0 };
                     }
                 } else if s.active_zone == "inputs" {
                     if s.selected_input < 3 {
@@ -3235,9 +3234,9 @@ fn handle_detail_ok(win: &MainWindow, s: &mut AppState, app: &slint::android::An
                 }
                 _ => {
                     s.typography = match s.typography {
-                        "Manrope" => "Newsreader",
-                        "Newsreader" => "Geist",
-                        _ => "Manrope",
+                        "Geist" => "Newsreader",
+                        "Newsreader" => "System Sans",
+                        _ => "Geist",
                     };
                 }
             }
@@ -3301,7 +3300,20 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
     win.set_settings_detail(s.settings_detail);
     win.set_wallpaper_idx(s.wallpaper_idx as i32);
     let use_live = s.wallpaper_source != "Built-in" && s.live_wallpaper_image.size().width > 0;
+    let hovered_bg = s.settings_open
+        && s.settings_detail
+        && s.current_group == "background"
+        && s.selected_detail_option >= 0
+        && (s.selected_detail_option as usize) < WALLPAPERS.len();
+    let preview_idx = if hovered_bg {
+        s.selected_detail_option as usize
+    } else {
+        s.wallpaper_idx
+    };
+    let preview_live = if hovered_bg { false } else { use_live };
     win.set_use_live_wallpaper(use_live);
+    win.set_preview_wallpaper_idx(preview_idx as i32);
+    win.set_preview_use_live(preview_live);
     if use_live {
         if *s.cached_live_ts.borrow() != s.last_live_timestamp {
             win.set_live_wallpaper_image(s.live_wallpaper_image.clone());
@@ -3388,8 +3400,17 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
     win.set_focused_caption(caption_text.into());
 
     let wp_name = if s.wallpaper_idx < WALLPAPERS.len() { WALLPAPERS[s.wallpaper_idx].name } else { "Photo" };
-    let wp_summary = if use_live && !s.live_title.is_empty() {
-        s.live_title.clone()
+    let preview_name = if preview_idx < WALLPAPERS.len() { WALLPAPERS[preview_idx].name } else { wp_name };
+    let wp_summary = if hovered_bg {
+        format!("Preview: {}", preview_name)
+    } else if use_live && !s.live_title.is_empty() {
+        if (s.wallpaper_source == "4K Categories" || s.wallpaper_source == "Unsplash")
+            && s.live_title.starts_with(s.wallpaper_category)
+        {
+            "4K UHD Live Photo".to_string()
+        } else {
+            s.live_title.clone()
+        }
     } else {
         wp_name.to_string()
     };
@@ -3402,7 +3423,7 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
         86400 => "Every 24 hr",
         _ => "Off",
     };
-    let source_label = if s.wallpaper_source == "Built-in" {
+    let source_label = if hovered_bg || s.wallpaper_source == "Built-in" {
         "Built-in · 4K UHD".to_string()
     } else if s.wallpaper_source == "Bing Daily" {
         "Bing Daily · 4K UHD".to_string()
@@ -3612,7 +3633,7 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
                     id: "nav_font".into(),
                     kind: "cycle".into(),
                     title: "Typography".into(),
-                    desc: "System interface typeface across CleanFrame".into(),
+                    desc: "Geist · Newsreader · System Sans across CleanFrame".into(),
                     value_text: s.typography.into(),
                     active: false,
                 });
@@ -3626,7 +3647,7 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
                     id: "dark".into(),
                     kind: "toggle".into(),
                     title: "Dark Mode".into(),
-                    desc: "Deeper obsidian panels for dim viewing rooms".into(),
+                    desc: "Obsidian dark panels; toggle off for frosted light sheets".into(),
                     value_text: "".into(),
                     active: s.dark_mode,
                 });
