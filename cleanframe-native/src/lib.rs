@@ -144,10 +144,14 @@ pub struct AppState {
     pub now_playing_artist: String,
     pub now_playing_playing: bool,
     pub all_apps_open: bool,
-    pub selected_all_app: usize,
+    pub selected_all_app: i32,
     pub all_apps_action_open: bool,
     pub selected_all_app_action: usize,
-    pub dock_indices: Vec<usize>,
+    pub master_apps: Vec<AppItem>,
+    pub dock_pkgs: Vec<String>,
+    pub hidden_pkgs: Vec<String>,
+    pub show_hidden_apps: bool,
+    pub pending_uninstall_pkg: Option<String>,
     pub detail_back_text: &'static str,
     pub wallpaper_source: &'static str,
     pub wallpaper_category: &'static str,
@@ -173,6 +177,8 @@ pub struct AppState {
     pub dock_frost_cache: std::cell::RefCell<Option<(usize, usize, u32, slint::Image, slint::Image)>>,
     pub focus_lens_cache: std::cell::RefCell<Option<(slint::Image, slint::Image, slint::Image)>>,
 }
+
+static PENDING_BG_APPS: std::sync::Mutex<Option<Vec<(String, String, Option<(Vec<u8>, u32)>)>>> = std::sync::Mutex::new(None);
 
 fn rgba_packet_to_image(packet: &[u8]) -> Option<slint::Image> {
     if packet.len() < 8 { return None; }
@@ -248,16 +254,9 @@ fn decode_live_wallpapers(app: &slint::android::AndroidApp, img_path: &std::path
     Some((main_img, preview_img))
 }
 
-fn build_prefs_string(win: &MainWindow, s: &AppState) -> String {
-    let apps = win.get_apps();
-    let mut pkgs = Vec::with_capacity(apps.row_count());
-    for i in 0..apps.row_count() {
-        if let Some(item) = apps.row_data(i) {
-            pkgs.push(item.pkg.to_string());
-        }
-    }
+fn build_prefs_string(_win: &MainWindow, s: &AppState) -> String {
     format!(
-        "wallpaper_idx={}\nwallpaper_source={}\nwallpaper_category={}\nauto_switch_secs={}\nlayout_mode={}\ntypography={}\nfocus_style={}\nicon_pack={}\ndark_mode={}\nincrease_contrast={}\nreduce_motion={}\ndock_pkgs={}\n",
+        "wallpaper_idx={}\nwallpaper_source={}\nwallpaper_category={}\nauto_switch_secs={}\nlayout_mode={}\ntypography={}\nfocus_style={}\nicon_pack={}\ndark_mode={}\nincrease_contrast={}\nreduce_motion={}\ndock_pkgs={}\nhidden_pkgs={}\n",
         s.wallpaper_idx,
         s.wallpaper_source,
         s.wallpaper_category,
@@ -269,7 +268,8 @@ fn build_prefs_string(win: &MainWindow, s: &AppState) -> String {
         s.dark_mode,
         s.increase_contrast,
         s.reduce_motion,
-        pkgs.join(","),
+        s.dock_pkgs.join(","),
+        s.hidden_pkgs.join(","),
     )
 }
 
@@ -363,43 +363,33 @@ fn load_prefs_and_restore(win: &MainWindow, app: &slint::android::AndroidApp, s:
                         if !p.is_empty() { restored_dock_pkgs.push(p.to_string()); }
                     }
                 }
+                "hidden_pkgs" => {
+                    for pkg in v.split(',') {
+                        let p = pkg.trim();
+                        if !p.is_empty() && !s.hidden_pkgs.iter().any(|x| x == p) {
+                            s.hidden_pkgs.push(p.to_string());
+                        }
+                    }
+                }
                 _ => {}
             }
         }
     }
 
     if has_dock_pkgs && !restored_dock_pkgs.is_empty() {
-        let all_model = win.get_all_apps_list();
-        let total = all_model.row_count();
-        let mut new_indices = Vec::new();
+        let mut new_dock = Vec::new();
         let mut extra_installed: Option<Vec<(String, String)>> = None;
-        let full_model = Rc::new(slint::VecModel::default());
-        for i in 0..total {
-            if let Some(item) = all_model.row_data(i) {
-                full_model.push(item);
-            }
-        }
-        let fallback_icon = full_model.row_data(0).map(|i| i.icon).unwrap_or_default();
+        let fallback_icon = s.master_apps.first().map(|i| i.icon.clone()).unwrap_or_default();
 
         for pkg in &restored_dock_pkgs {
-            let mut found = None;
-            for i in 0..full_model.row_count() {
-                if let Some(item) = full_model.row_data(i) {
-                    if item.pkg.as_str() == pkg.as_str() {
-                        found = Some(i);
-                        break;
-                    }
-                }
-            }
-            if found.is_none() {
+            if !s.master_apps.iter().any(|item| item.pkg.as_str() == pkg.as_str()) {
                 // Lazily load ONLY the pinned custom app needed for Frame 1 Dock
                 let list_ref = extra_installed.get_or_insert_with(|| query_installed_apps(app));
                 if let Some((_, label)) = list_ref.iter().find(|(p, _)| p == pkg) {
                     let loaded_icon = load_app_icon_image(app, pkg, pkg, label, None, None);
                     let is_vec = loaded_icon.is_none();
                     let icon = loaded_icon.unwrap_or_else(|| fallback_icon.clone());
-                    let idx = full_model.row_count();
-                    full_model.push(AppItem {
+                    s.master_apps.push(AppItem {
                         id: pkg.clone().into(),
                         name: label.clone().into(),
                         pkg: pkg.clone().into(),
@@ -407,19 +397,24 @@ fn load_prefs_and_restore(win: &MainWindow, app: &slint::android::AndroidApp, s:
                         brand_color: slint::Color::from_rgb_u8(200, 210, 225),
                         in_dock: true,
                         is_vector: is_vec,
+                        is_hidden: false,
                     });
-                    found = Some(idx);
                 }
             }
-            if let Some(i) = found {
-                if !new_indices.contains(&i) {
-                    new_indices.push(i);
-                }
+            if s.master_apps.iter().any(|item| item.pkg.as_str() == pkg.as_str())
+                && !s.hidden_pkgs.iter().any(|h| h == pkg)
+                && !new_dock.contains(pkg)
+            {
+                new_dock.push(pkg.clone());
             }
         }
-        win.set_all_apps_list(full_model.into());
-        if !new_indices.is_empty() {
-            s.dock_indices = new_indices;
+        if !new_dock.is_empty() {
+            s.dock_pkgs = new_dock;
+        }
+    } else if !s.hidden_pkgs.is_empty() {
+        let filtered: Vec<String> = s.dock_pkgs.iter().filter(|p| !s.hidden_pkgs.contains(p)).cloned().collect();
+        if !filtered.is_empty() {
+            s.dock_pkgs = filtered;
         }
     }
 
@@ -1499,61 +1494,8 @@ fn query_installed_apps(_app: &slint::android::AndroidApp) -> Vec<(String, Strin
     Vec::new()
 }
 
-fn populate_installed_apps_into_ui(win: &MainWindow, app: &slint::android::AndroidApp) {
-    let installed = query_installed_apps(app);
-    if installed.is_empty() { return; }
-    let all_model = win.get_all_apps_list();
-    let total = all_model.row_count();
-    let mut existing_pkgs = std::collections::HashSet::new();
-
-    let full_model = Rc::new(slint::VecModel::default());
-    for i in 0..total {
-        if let Some(item) = all_model.row_data(i) {
-            existing_pkgs.insert(item.pkg.to_string());
-            full_model.push(item);
-        }
-    }
-
-    let fallback_icon = if let Some(first) = all_model.row_data(0) {
-        first.icon
-    } else {
-        slint::Image::default()
-    };
-
-    for (pkg, label) in installed {
-        if !existing_pkgs.contains(&pkg) {
-            existing_pkgs.insert(pkg.clone());
-            let mut h: u32 = 0;
-            for b in pkg.bytes() { h = h.wrapping_mul(31).wrapping_add(b as u32); }
-            let r = ((h & 0xFF) % 180 + 75) as u8;
-            let g = (((h >> 8) & 0xFF) % 180 + 75) as u8;
-            let b = (((h >> 16) & 0xFF) % 180 + 75) as u8;
-            let brand_color = slint::Color::from_rgb_u8(r, g, b);
-
-            let loaded_icon = load_app_icon_image(app, &pkg, &pkg, &label, None, None);
-            let is_vec = loaded_icon.is_none();
-            let app_icon = loaded_icon.unwrap_or_else(|| fallback_icon.clone());
-
-            full_model.push(AppItem {
-                id: pkg.clone().into(),
-                name: label.into(),
-                pkg: pkg.into(),
-                icon: app_icon,
-                brand_color,
-                in_dock: false,
-                is_vector: is_vec,
-            });
-        }
-    }
-
-    win.set_all_apps_list(full_model.into());
-}
-
 fn apply_icon_pack_to_models(win: &MainWindow, s: &mut AppState, app: &slint::android::AndroidApp) {
     s.app_icon_cache.borrow_mut().clear();
-    let all_model = win.get_all_apps_list();
-    let total = all_model.row_count();
-    let updated_all = Rc::new(slint::VecModel::default());
 
     let is_custom = s.icon_pack != "CleanFrame default" && s.icon_pack != "Full Color";
     win.set_current_icon_pack(s.icon_pack.clone().into());
@@ -1578,65 +1520,291 @@ fn apply_icon_pack_to_models(win: &MainWindow, s: &mut AppState, app: &slint::an
         None
     };
 
-    for i in 0..total {
-        if let Some(mut item) = all_model.row_data(i) {
-            if s.icon_pack == "CleanFrame default" || s.icon_pack == "Full Color" {
-                if let Some(svg) = s.stock_vector_icons.get(&item.pkg.to_string()) {
-                    item.icon = svg.clone();
-                    item.is_vector = true;
-                }
-            } else {
-                let cache_key = format!("{}:{}:{}", s.icon_pack, item.id, item.pkg);
-                let mut cache = s.app_icon_cache.borrow_mut();
-                if let Some(cached) = cache.get(&cache_key) {
-                    item.icon = cached.clone();
-                    item.is_vector = false;
-                } else {
-                    let loaded = load_app_icon_image(
-                        app,
-                        item.id.as_str(),
-                        item.pkg.as_str(),
-                        item.name.as_str(),
-                        icon_pack_pkg.as_deref(),
-                        appfilter_opt.as_ref(),
-                    );
-                    let (chosen, vec_flag) = match loaded {
-                        Some(img) => (img, false),
-                        None => (item.icon.clone(), item.is_vector),
-                    };
-                    cache.insert(cache_key, chosen.clone());
-                    item.icon = chosen;
-                    item.is_vector = vec_flag;
-                }
+    for item in &mut s.master_apps {
+        if s.icon_pack == "CleanFrame default" || s.icon_pack == "Full Color" {
+            if let Some(svg) = s.stock_vector_icons.get(&item.pkg.to_string()) {
+                item.icon = svg.clone();
+                item.is_vector = true;
             }
-            updated_all.push(item);
+        } else {
+            let cache_key = format!("{}:{}:{}", s.icon_pack, item.id, item.pkg);
+            let mut cache = s.app_icon_cache.borrow_mut();
+            if let Some(cached) = cache.get(&cache_key) {
+                item.icon = cached.clone();
+                item.is_vector = false;
+            } else {
+                let loaded = load_app_icon_image(
+                    app,
+                    item.id.as_str(),
+                    item.pkg.as_str(),
+                    item.name.as_str(),
+                    icon_pack_pkg.as_deref(),
+                    appfilter_opt.as_ref(),
+                );
+                let (chosen, vec_flag) = match loaded {
+                    Some(img) => (img, false),
+                    None => (item.icon.clone(), item.is_vector),
+                };
+                cache.insert(cache_key, chosen.clone());
+                item.icon = chosen;
+                item.is_vector = vec_flag;
+            }
         }
     }
-    win.set_all_apps_list(updated_all.into());
     update_dock_and_all_apps(win, s);
 }
 
 fn update_dock_and_all_apps(win: &MainWindow, s: &mut AppState) {
-    let all_model = win.get_all_apps_list();
-    let total = all_model.row_count();
+    if s.show_hidden_apps && s.hidden_pkgs.is_empty() {
+        s.show_hidden_apps = false;
+    }
+
+    let all_model = Rc::new(slint::VecModel::default());
+    let mut visible_hidden_count = 0usize;
+
+    for item in &mut s.master_apps {
+        let pkg = item.pkg.to_string();
+        let is_hidden = s.hidden_pkgs.iter().any(|p| p == &pkg);
+        let in_dock = !is_hidden && s.dock_pkgs.iter().any(|p| p == &pkg);
+        item.in_dock = in_dock;
+        item.is_hidden = is_hidden;
+        if is_hidden {
+            visible_hidden_count += 1;
+        }
+        if (s.show_hidden_apps && is_hidden) || (!s.show_hidden_apps && !is_hidden) {
+            all_model.push(item.clone());
+        }
+    }
+
     let dock_model = Rc::new(slint::VecModel::default());
-
-    for i in 0..total {
-        if let Some(mut item) = all_model.row_data(i) {
-            item.in_dock = s.dock_indices.contains(&i);
-            all_model.set_row_data(i, item);
+    for pkg in &s.dock_pkgs {
+        if !s.hidden_pkgs.iter().any(|h| h == pkg) {
+            if let Some(item) = s.master_apps.iter().find(|it| it.pkg.as_str() == pkg.as_str()) {
+                let mut d = item.clone();
+                d.in_dock = true;
+                d.is_hidden = false;
+                dock_model.push(d);
+            }
         }
     }
 
-    for &idx in &s.dock_indices {
-        if let Some(item) = all_model.row_data(idx) {
-            dock_model.push(item);
-        }
-    }
+    let all_count = all_model.row_count();
+    let dock_count = dock_model.row_count();
+    win.set_all_apps_list(all_model.into());
     win.set_apps(dock_model.into());
+    win.set_hidden_apps_count(visible_hidden_count as i32);
+    win.set_show_hidden_apps(s.show_hidden_apps);
 
-    if s.selected_app >= s.dock_indices.len() && !s.dock_indices.is_empty() {
-        s.selected_app = s.dock_indices.len() - 1;
+    if dock_count > 0 && s.selected_app >= dock_count {
+        s.selected_app = dock_count - 1;
+    }
+    if all_count == 0 {
+        s.selected_all_app = if visible_hidden_count > 0 || s.show_hidden_apps { -1 } else { 0 };
+    } else if s.selected_all_app >= all_count as i32 {
+        s.selected_all_app = (all_count as i32) - 1;
+    }
+}
+
+fn rebuild_all_app_actions(win: &MainWindow, s: &mut AppState) {
+    let list = Rc::new(VecModel::default());
+    if s.selected_all_app < 0 {
+        win.set_all_app_actions(list.into());
+        return;
+    }
+    let catalog = win.get_all_apps_list();
+    let Some(item) = catalog.row_data(s.selected_all_app as usize) else {
+        win.set_all_app_actions(list.into());
+        return;
+    };
+    let pkg = item.pkg.to_string();
+    let is_virtual_settings = pkg == "android.settings.SETTINGS" || pkg == "settings";
+
+    if item.is_hidden {
+        list.push(DetailOption {
+            id: "toggle_hide".into(),
+            kind: "nav".into(),
+            title: "Restore to Launcher".into(),
+            desc: "".into(),
+            value_text: "".into(),
+            active: false,
+        });
+        list.push(DetailOption {
+            id: "launch".into(),
+            kind: "nav".into(),
+            title: "Launch Application".into(),
+            desc: "".into(),
+            value_text: "".into(),
+            active: false,
+        });
+        list.push(DetailOption {
+            id: "app_info".into(),
+            kind: "nav".into(),
+            title: "App Info & Storage".into(),
+            desc: "".into(),
+            value_text: "".into(),
+            active: false,
+        });
+        if !is_virtual_settings {
+            list.push(DetailOption {
+                id: "uninstall".into(),
+                kind: "nav".into(),
+                title: "Uninstall Application".into(),
+                desc: "".into(),
+                value_text: "".into(),
+                active: false,
+            });
+        }
+    } else {
+        list.push(DetailOption {
+            id: "launch".into(),
+            kind: "nav".into(),
+            title: "Launch Application".into(),
+            desc: "".into(),
+            value_text: "".into(),
+            active: false,
+        });
+        list.push(DetailOption {
+            id: "toggle_dock".into(),
+            kind: "nav".into(),
+            title: if item.in_dock { "Remove from Home Dock" } else { "Add to Home Dock" }.into(),
+            desc: "".into(),
+            value_text: "".into(),
+            active: item.in_dock,
+        });
+        if item.in_dock && s.dock_pkgs.len() > 1 {
+            if let Some(pos) = s.dock_pkgs.iter().position(|p| p == &pkg) {
+                list.push(DetailOption {
+                    id: "dock_order".into(),
+                    kind: "cycle".into(),
+                    title: "Home Dock Order".into(),
+                    desc: "".into(),
+                    value_text: format!("{} of {}", pos + 1, s.dock_pkgs.len()).into(),
+                    active: true,
+                });
+            }
+        }
+        list.push(DetailOption {
+            id: "toggle_hide".into(),
+            kind: "nav".into(),
+            title: "Hide from Launcher".into(),
+            desc: "".into(),
+            value_text: "".into(),
+            active: false,
+        });
+        list.push(DetailOption {
+            id: "app_info".into(),
+            kind: "nav".into(),
+            title: "App Info & Storage".into(),
+            desc: "".into(),
+            value_text: "".into(),
+            active: false,
+        });
+        if !is_virtual_settings {
+            list.push(DetailOption {
+                id: "uninstall".into(),
+                kind: "nav".into(),
+                title: "Uninstall Application".into(),
+                desc: "".into(),
+                value_text: "".into(),
+                active: false,
+            });
+        }
+    }
+
+    let row_cnt = list.row_count();
+    if row_cnt > 0 && s.selected_all_app_action >= row_cnt {
+        s.selected_all_app_action = row_cnt - 1;
+    }
+    win.set_all_app_actions(list.into());
+}
+
+fn step_dock_reorder(win: &MainWindow, s: &mut AppState, delta: i32) {
+    if s.selected_all_app < 0 { return; }
+    let catalog = win.get_all_apps_list();
+    let Some(item) = catalog.row_data(s.selected_all_app as usize) else { return; };
+    let pkg = item.pkg.to_string();
+    let Some(pos) = s.dock_pkgs.iter().position(|p| p == &pkg) else { return; };
+    if s.dock_pkgs.len() <= 1 { return; }
+    let new_pos = (pos as i32 + delta).clamp(0, s.dock_pkgs.len().saturating_sub(1) as i32) as usize;
+    if new_pos == pos { return; }
+
+    let active_pkg = s.dock_pkgs.get(s.selected_app).cloned();
+    let moved = s.dock_pkgs.remove(pos);
+    s.dock_pkgs.insert(new_pos, moved);
+    if let Some(ap) = active_pkg {
+        if let Some(np) = s.dock_pkgs.iter().position(|p| p == &ap) {
+            s.selected_app = np;
+        }
+    }
+
+    update_dock_and_all_apps(win, s);
+    rebuild_all_app_actions(win, s);
+}
+
+fn execute_all_app_action(win: &MainWindow, s: &mut AppState, app: &slint::android::AndroidApp, action_idx: usize) {
+    if s.selected_all_app < 0 { return; }
+    let catalog = win.get_all_apps_list();
+    let Some(item) = catalog.row_data(s.selected_all_app as usize) else { return; };
+    let actions = win.get_all_app_actions();
+    let Some(act) = actions.row_data(action_idx) else { return; };
+    let pkg = item.pkg.to_string();
+
+    match act.id.as_str() {
+        "launch" => {
+            s.all_apps_open = false;
+            s.all_apps_action_open = false;
+            if pkg == "android.settings.SETTINGS" || pkg == "settings" {
+                s.settings_open = true;
+                s.settings_detail = false;
+                s.in_appearance_panel = false;
+                s.selected_setting = 0;
+            } else {
+                launch_package(app, &pkg);
+            }
+        }
+        "toggle_dock" => {
+            if let Some(pos) = s.dock_pkgs.iter().position(|p| p == &pkg) {
+                if s.dock_pkgs.len() > 1 {
+                    s.dock_pkgs.remove(pos);
+                    if s.selected_app >= s.dock_pkgs.len() {
+                        s.selected_app = s.dock_pkgs.len().saturating_sub(1);
+                    }
+                }
+            } else {
+                s.dock_pkgs.push(pkg);
+            }
+            update_dock_and_all_apps(win, s);
+            s.all_apps_action_open = false;
+        }
+        "dock_order" => {
+            s.all_apps_action_open = false;
+        }
+        "toggle_hide" => {
+            if let Some(h_pos) = s.hidden_pkgs.iter().position(|p| p == &pkg) {
+                s.hidden_pkgs.remove(h_pos);
+                s.all_apps_action_open = false;
+                update_dock_and_all_apps(win, s);
+            } else {
+                let in_dock = s.dock_pkgs.iter().any(|p| p == &pkg);
+                if in_dock && s.dock_pkgs.len() <= 1 {
+                    s.all_apps_action_open = false;
+                    return;
+                }
+                s.hidden_pkgs.push(pkg.clone());
+                s.dock_pkgs.retain(|p| p != &pkg);
+                s.all_apps_action_open = false;
+                update_dock_and_all_apps(win, s);
+            }
+        }
+        "app_info" => {
+            launch_app_info(app, &pkg);
+        }
+        "uninstall" => {
+            s.pending_uninstall_pkg = Some(pkg.clone());
+            s.all_apps_action_open = false;
+            launch_app_uninstall(app, &pkg);
+        }
+        _ => {}
     }
 }
 
@@ -1958,9 +2126,97 @@ fn launch_home(app: &slint::android::AndroidApp) {
     }
 }
 
+#[cfg(target_os = "android")]
+fn launch_package_uri_action(app: &slint::android::AndroidApp, action_name: &str, package: &str) {
+    unsafe {
+        let vm_ptr = app.vm_as_ptr() as *mut jni::sys::JavaVM;
+        if vm_ptr.is_null() { return; }
+        let Ok(vm) = jni::JavaVM::from_raw(vm_ptr) else { return; };
+        let Ok(mut env) = vm.attach_current_thread() else { return; };
+        let activity = jni::objects::JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject);
+
+        let Ok(action) = env.new_string(action_name) else { return; };
+        let Ok(intent_class) = env.find_class("android/content/Intent") else { return; };
+        let Ok(intent) = env.new_object(&intent_class, "(Ljava/lang/String;)V", &[(&action).into()]) else { return; };
+
+        let Ok(uri_class) = env.find_class("android/net/Uri") else { return; };
+        let Ok(uri_jstr) = env.new_string(format!("package:{}", package)) else { return; };
+        let Ok(uri_val) = env.call_static_method(&uri_class, "parse", "(Ljava/lang/String;)Landroid/net/Uri;", &[(&uri_jstr).into()]) else { return; };
+        let Ok(uri_obj) = uri_val.l() else { return; };
+
+        let _ = env.call_method(&intent, "setData", "(Landroid/net/Uri;)Landroid/content/Intent;", &[(&uri_obj).into()]);
+        let _ = env.call_method(&intent, "addFlags", "(I)Landroid/content/Intent;", &[0x10000000i32.into()]);
+
+        if let Ok(pm_val) = env.call_method(&activity, "getPackageManager", "()Landroid/content/pm/PackageManager;", &[]) {
+            if let Ok(pm) = pm_val.l() {
+                let resolved = env.call_method(&intent, "resolveActivity", "(Landroid/content/pm/PackageManager;)Landroid/content/ComponentName;", &[(&pm).into()])
+                    .ok()
+                    .and_then(|v| v.l().ok())
+                    .map(|o| !o.as_raw().is_null())
+                    .unwrap_or(false);
+                if resolved {
+                    let _ = env.call_method(&activity, "startActivity", "(Landroid/content/Intent;)V", &[(&intent).into()]);
+                }
+            }
+        }
+        let _ = env.exception_clear();
+    }
+}
+
+#[cfg(target_os = "android")]
+fn launch_app_info(app: &slint::android::AndroidApp, package: &str) {
+    if package == "android.settings.SETTINGS" || package == "settings" {
+        launch_settings(app);
+    } else {
+        launch_package_uri_action(app, "android.settings.APPLICATION_DETAILS_SETTINGS", package);
+    }
+}
+
+#[cfg(target_os = "android")]
+fn launch_app_uninstall(app: &slint::android::AndroidApp, package: &str) {
+    if package == "android.settings.SETTINGS" || package == "settings" { return; }
+    launch_package_uri_action(app, "android.intent.action.DELETE", package);
+}
+
+#[cfg(target_os = "android")]
+fn is_package_installed(app: &slint::android::AndroidApp, package: &str) -> bool {
+    unsafe {
+        let vm_ptr = app.vm_as_ptr() as *mut jni::sys::JavaVM;
+        if vm_ptr.is_null() { return true; }
+        let Ok(vm) = jni::JavaVM::from_raw(vm_ptr) else { return true; };
+        let Ok(mut env) = vm.attach_current_thread() else { return true; };
+        let activity = jni::objects::JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject);
+        let Ok(pm_val) = env.call_method(&activity, "getPackageManager", "()Landroid/content/pm/PackageManager;", &[]) else { return true; };
+        let Ok(pm) = pm_val.l() else { return true; };
+        let Ok(pkg_jstr) = env.new_string(package) else { return true; };
+        match env.call_method(&pm, "getPackageInfo", "(Ljava/lang/String;I)Landroid/content/pm/PackageInfo;", &[(&pkg_jstr).into(), 0i32.into()]) {
+            Ok(v) => v.l().map(|o| !o.as_raw().is_null()).unwrap_or(false),
+            Err(_) => {
+                let _ = env.exception_clear();
+                false
+            }
+        }
+    }
+}
+
 #[cfg(not(target_os = "android"))]
 fn launch_package(_app: &slint::android::AndroidApp, package: &str) {
     println!("Mock launch package: {}", package);
+}
+
+#[cfg(not(target_os = "android"))]
+fn launch_app_info(_app: &slint::android::AndroidApp, package: &str) {
+    println!("Mock app info: {}", package);
+}
+
+#[cfg(not(target_os = "android"))]
+fn launch_app_uninstall(_app: &slint::android::AndroidApp, package: &str) {
+    println!("Mock uninstall: {}", package);
+}
+
+#[cfg(not(target_os = "android"))]
+fn is_package_installed(_app: &slint::android::AndroidApp, _package: &str) -> bool {
+    true
 }
 
 #[cfg(not(target_os = "android"))]
@@ -1999,10 +2255,19 @@ fn android_main(app: slint::android::AndroidApp) {
     let installed_icon_packs: Vec<(String, String)> = Vec::new();
 
     let mut stock_vector_icons = std::collections::HashMap::new();
+    let mut initial_master_apps = Vec::new();
     let init_all = main_window.get_all_apps_list();
     for i in 0..init_all.row_count() {
         if let Some(item) = init_all.row_data(i) {
-            stock_vector_icons.insert(item.pkg.to_string(), item.icon);
+            stock_vector_icons.insert(item.pkg.to_string(), item.icon.clone());
+            initial_master_apps.push(item);
+        }
+    }
+    let mut initial_dock_pkgs = Vec::new();
+    let init_dock = main_window.get_apps();
+    for i in 0..init_dock.row_count() {
+        if let Some(item) = init_dock.row_data(i) {
+            initial_dock_pkgs.push(item.pkg.to_string());
         }
     }
 
@@ -2048,7 +2313,11 @@ fn android_main(app: slint::android::AndroidApp) {
         selected_all_app: 0,
         all_apps_action_open: false,
         selected_all_app_action: 0,
-        dock_indices: vec![0, 1, 2, 3, 4, 5, 6, 7],
+        master_apps: initial_master_apps,
+        dock_pkgs: initial_dock_pkgs,
+        hidden_pkgs: Vec::new(),
+        show_hidden_apps: false,
+        pending_uninstall_pkg: None,
         detail_back_text: "‹ Settings",
         wallpaper_source: "Built-in",
         wallpaper_category: "Nature & Mist",
@@ -2077,19 +2346,60 @@ fn android_main(app: slint::android::AndroidApp) {
 
     load_prefs_and_restore(&main_window, &app, &mut state.borrow_mut());
 
-    // Extract installed TV apps & icon packs off the UI thread right after Frame 1!
+    // Extract installed TV apps off the UI thread right after Frame 1 and merge into master_apps!
+    {
+        let window_weak = main_window.as_weak();
+        let state_clone = state.clone();
+        let app_ref = app.clone();
+        main_window.on_apps_catalog_loaded(move || {
+            let extracted_opt = PENDING_BG_APPS.lock().ok().and_then(|mut g| g.take());
+            let Some(extracted) = extracted_opt else { return; };
+            let mut s = state_clone.borrow_mut();
+            let fallback_icon = s.master_apps.first().map(|i| i.icon.clone()).unwrap_or_default();
+            for (pkg, label, rgba_opt) in extracted {
+                if !s.master_apps.iter().any(|item| item.pkg.as_str() == pkg.as_str()) {
+                    let mut h: u32 = 0;
+                    for b in pkg.bytes() { h = h.wrapping_mul(31).wrapping_add(b as u32); }
+                    let brand_color = slint::Color::from_rgb_u8(
+                        ((h & 0xFF) % 180 + 75) as u8,
+                        (((h >> 8) & 0xFF) % 180 + 75) as u8,
+                        (((h >> 16) & 0xFF) % 180 + 75) as u8,
+                    );
+                    let (is_vec, icon) = match rgba_opt {
+                        Some((px, sz)) => (false, blur::pixels_to_image(&px, sz, sz)),
+                        None => (true, fallback_icon.clone()),
+                    };
+                    s.master_apps.push(AppItem {
+                        id: pkg.clone().into(),
+                        name: label.into(),
+                        pkg: pkg.into(),
+                        icon,
+                        brand_color,
+                        in_dock: false,
+                        is_vector: is_vec,
+                        is_hidden: false,
+                    });
+                }
+            }
+            if let Some(win) = window_weak.upgrade() {
+                if s.icon_pack != "CleanFrame default" && s.icon_pack != "Full Color" {
+                    apply_icon_pack_to_models(&win, &mut s, &app_ref);
+                } else {
+                    update_dock_and_all_apps(&win, &mut s);
+                }
+                sync_ui(&win, &s);
+            }
+        });
+    }
+
     {
         let bg_app = app.clone();
         let bg_window_weak = main_window.as_weak();
         let mut existing_pkgs = std::collections::HashSet::new();
-        let cur_all = main_window.get_all_apps_list();
-        for i in 0..cur_all.row_count() {
-            if let Some(item) = cur_all.row_data(i) {
-                existing_pkgs.insert(item.pkg.to_string());
-            }
+        for item in &state.borrow().master_apps {
+            existing_pkgs.insert(item.pkg.to_string());
         }
         std::thread::spawn(move || {
-            let icon_packs = query_installed_icon_packs(&bg_app);
             let installed = query_installed_apps(&bg_app);
             let mut extracted: Vec<(String, String, Option<(Vec<u8>, u32)>)> = Vec::new();
             for (pkg, label) in installed {
@@ -2099,44 +2409,11 @@ fn android_main(app: slint::android::AndroidApp) {
                     extracted.push((pkg, label, rgba));
                 }
             }
+            if let Ok(mut guard) = PENDING_BG_APPS.lock() {
+                *guard = Some(extracted);
+            }
             let _ = bg_window_weak.upgrade_in_event_loop(move |win| {
-                let all_model = win.get_all_apps_list();
-                let total = all_model.row_count();
-                let full_model = Rc::new(slint::VecModel::default());
-                let mut existing = std::collections::HashSet::new();
-                for i in 0..total {
-                    if let Some(item) = all_model.row_data(i) {
-                        existing.insert(item.pkg.to_string());
-                        full_model.push(item);
-                    }
-                }
-                let fallback_icon = full_model.row_data(0).map(|i| i.icon).unwrap_or_default();
-                for (pkg, label, rgba_opt) in extracted {
-                    if !existing.contains(&pkg) {
-                        let mut h: u32 = 0;
-                        for b in pkg.bytes() { h = h.wrapping_mul(31).wrapping_add(b as u32); }
-                        let brand_color = slint::Color::from_rgb_u8(
-                            ((h & 0xFF) % 180 + 75) as u8,
-                            (((h >> 8) & 0xFF) % 180 + 75) as u8,
-                            (((h >> 16) & 0xFF) % 180 + 75) as u8,
-                        );
-                        let (is_vec, icon) = match rgba_opt {
-                            Some((px, sz)) => (false, blur::pixels_to_image(&px, sz, sz)),
-                            None => (true, fallback_icon.clone()),
-                        };
-                        full_model.push(AppItem {
-                            id: pkg.clone().into(),
-                            name: label.into(),
-                            pkg: pkg.into(),
-                            icon,
-                            brand_color,
-                            in_dock: false,
-                            is_vector: is_vec,
-                        });
-                    }
-                }
-                win.set_all_apps_list(full_model.into());
-                let _ = icon_packs;
+                win.invoke_apps_catalog_loaded();
             });
         });
     }
@@ -2218,6 +2495,22 @@ fn android_main(app: slint::android::AndroidApp) {
                     }
                 }
 
+                // Prune app automatically if Android native Uninstall dialog completed
+                let pending_pkg_opt = state_ref.borrow().pending_uninstall_pkg.clone();
+                if let Some(pending_pkg) = pending_pkg_opt {
+                    if !is_package_installed(&app_ref, &pending_pkg) {
+                        let mut s = state_ref.borrow_mut();
+                        s.pending_uninstall_pkg = None;
+                        s.master_apps.retain(|item| item.pkg.as_str() != pending_pkg.as_str());
+                        s.dock_pkgs.retain(|p| p != &pending_pkg);
+                        s.hidden_pkgs.retain(|p| p != &pending_pkg);
+                        if let Some(win) = window_weak.upgrade() {
+                            update_dock_and_all_apps(&win, &mut s);
+                            sync_ui(&win, &s);
+                        }
+                    }
+                }
+
                 let Some(dir) = app_ref.internal_data_path() else { return; };
                 let meta_path = dir.join("live_meta.txt");
                 let Ok(meta_str) = std::fs::read_to_string(&meta_path) else { return; };
@@ -2278,6 +2571,8 @@ fn android_main(app: slint::android::AndroidApp) {
                     }
                 } else if s.selected_all_app >= 4 {
                     s.selected_all_app -= 4;
+                } else if s.selected_all_app >= 0 && (!s.hidden_pkgs.is_empty() || s.show_hidden_apps) {
+                    s.selected_all_app = -1;
                 }
             } else if s.settings_open {
                 if s.settings_detail {
@@ -2333,10 +2628,15 @@ fn android_main(app: slint::android::AndroidApp) {
                 s.art_mode = false;
             } else if s.all_apps_open {
                 if s.all_apps_action_open {
-                    if s.selected_all_app_action < 1 {
+                    let act_cnt = window_weak.upgrade().map(|w| w.get_all_app_actions().row_count()).unwrap_or(2);
+                    if s.selected_all_app_action + 1 < act_cnt {
                         s.selected_all_app_action += 1;
                     }
-                } else if s.selected_all_app + 4 < total_all_apps {
+                } else if s.selected_all_app == -1 {
+                    if total_all_apps > 0 {
+                        s.selected_all_app = 0;
+                    }
+                } else if s.selected_all_app + 4 < total_all_apps as i32 {
                     s.selected_all_app += 4;
                 }
             } else if s.settings_open {
@@ -2361,7 +2661,7 @@ fn android_main(app: slint::android::AndroidApp) {
             } else {
                 // List Mode
                 if s.active_zone == "apps" {
-                    if s.selected_app + 1 < s.dock_indices.len() {
+                    if s.selected_app + 1 < s.dock_pkgs.len() {
                         s.selected_app += 1;
                     }
                 } else if s.active_zone == "media" {
@@ -2394,7 +2694,17 @@ fn android_main(app: slint::android::AndroidApp) {
                 s.art_saved_notice = false;
                 save_art_wallpaper_for_dream(&app_ref, s.wallpaper_idx);
             } else if s.all_apps_open {
-                if !s.all_apps_action_open && s.selected_all_app > 0 && s.selected_all_app % 4 > 0 {
+                if s.all_apps_action_open {
+                    if let Some(win) = window_weak.upgrade() {
+                        let is_reorder = win.get_all_app_actions()
+                            .row_data(s.selected_all_app_action)
+                            .map(|a| a.id == "dock_order")
+                            .unwrap_or(false);
+                        if is_reorder {
+                            step_dock_reorder(&win, &mut s, -1);
+                        }
+                    }
+                } else if s.selected_all_app > 0 && s.selected_all_app % 4 > 0 {
                     s.selected_all_app -= 1;
                 }
             } else if s.settings_open {
@@ -2451,7 +2761,17 @@ fn android_main(app: slint::android::AndroidApp) {
                 s.art_saved_notice = false;
                 save_art_wallpaper_for_dream(&app_ref, s.wallpaper_idx);
             } else if s.all_apps_open {
-                if !s.all_apps_action_open && s.selected_all_app + 1 < total_all_apps && s.selected_all_app % 4 < 3 {
+                if s.all_apps_action_open {
+                    if let Some(win) = window_weak.upgrade() {
+                        let is_reorder = win.get_all_app_actions()
+                            .row_data(s.selected_all_app_action)
+                            .map(|a| a.id == "dock_order")
+                            .unwrap_or(false);
+                        if is_reorder {
+                            step_dock_reorder(&win, &mut s, 1);
+                        }
+                    }
+                } else if s.selected_all_app >= 0 && s.selected_all_app + 1 < total_all_apps as i32 && s.selected_all_app % 4 < 3 {
                     s.selected_all_app += 1;
                 }
             } else if s.settings_open {
@@ -2569,7 +2889,7 @@ fn android_main(app: slint::android::AndroidApp) {
                 }
             } else if s.layout_mode == "Dock" {
                 if s.active_zone == "apps" {
-                    if s.selected_app + 1 < s.dock_indices.len() {
+                    if s.selected_app + 1 < s.dock_pkgs.len() {
                         s.selected_app += 1;
                     }
                 } else if s.active_zone == "inputs" {
@@ -2587,7 +2907,7 @@ fn android_main(app: slint::android::AndroidApp) {
             } else {
                 // List Mode
                 if s.active_zone == "apps" {
-                    let max_list_scroll = s.dock_indices.len().saturating_sub(8);
+                    let max_list_scroll = s.dock_pkgs.len().saturating_sub(8);
                     let list_scroll = s.selected_app.saturating_sub(4).min(max_list_scroll);
                     let vis_row = s.selected_app.saturating_sub(list_scroll);
                     if vis_row < 5 {
@@ -2621,45 +2941,23 @@ fn android_main(app: slint::android::AndroidApp) {
                 s.art_saved_notice = true;
             } else if s.all_apps_open {
                 if s.all_apps_action_open {
-                    if s.selected_all_app_action == 0 {
-                        // Launch app
-                        if let Some(win) = window_weak.upgrade() {
-                            let catalog = win.get_all_apps_list();
-                            if let Some(item) = catalog.row_data(s.selected_all_app) {
-                                s.all_apps_open = false;
-                                s.all_apps_action_open = false;
-                                if item.pkg == "android.settings.SETTINGS" || item.pkg == "settings" {
-                                    s.settings_open = true;
-                                    s.settings_detail = false;
-                                    s.in_appearance_panel = false;
-                                    s.selected_setting = 0;
-                                } else {
-                                    launch_package(&app_ref, item.pkg.as_str());
-                                }
-                            }
-                        }
-                    } else {
-                        // Toggle Dock (Pin / Unpin)
-                        let app_idx = s.selected_all_app;
-                        if let Some(pos) = s.dock_indices.iter().position(|&x| x == app_idx) {
-                            if s.dock_indices.len() > 1 {
-                                s.dock_indices.remove(pos);
-                                if s.selected_app >= s.dock_indices.len() {
-                                    s.selected_app = s.dock_indices.len().saturating_sub(1);
-                                }
-                            }
-                        } else {
-                            s.dock_indices.push(app_idx);
-                        }
-                        if let Some(win) = window_weak.upgrade() {
-                            update_dock_and_all_apps(&win, &mut s);
-                        }
-                        s.all_apps_action_open = false;
+                    let act_idx = s.selected_all_app_action;
+                    if let Some(win) = window_weak.upgrade() {
+                        execute_all_app_action(&win, &mut s, &app_ref, act_idx);
                     }
-                } else {
+                } else if s.selected_all_app == -1 {
+                    s.show_hidden_apps = !s.show_hidden_apps;
+                    s.selected_all_app = 0;
+                    if let Some(win) = window_weak.upgrade() {
+                        update_dock_and_all_apps(&win, &mut s);
+                    }
+                } else if s.selected_all_app >= 0 {
                     // Open Action Modal for currently focused app
                     s.all_apps_action_open = true;
                     s.selected_all_app_action = 0;
+                    if let Some(win) = window_weak.upgrade() {
+                        rebuild_all_app_actions(&win, &mut s);
+                    }
                 }
             } else if s.settings_open {
                 if s.settings_detail {
@@ -2730,6 +3028,12 @@ fn android_main(app: slint::android::AndroidApp) {
             } else if s.all_apps_open {
                 if s.all_apps_action_open {
                     s.all_apps_action_open = false;
+                } else if s.show_hidden_apps {
+                    s.show_hidden_apps = false;
+                    s.selected_all_app = 0;
+                    if let Some(win) = window_weak.upgrade() {
+                        update_dock_and_all_apps(&win, &mut s);
+                    }
                 } else {
                     s.all_apps_open = false;
                 }
@@ -2927,57 +3231,60 @@ fn android_main(app: slint::android::AndroidApp) {
         let state_clone = state.clone();
         main_window.on_all_app_clicked(move |idx| {
             let mut s = state_clone.borrow_mut();
-            s.selected_all_app = idx.max(0) as usize;
+            s.selected_all_app = idx.max(0);
             s.all_apps_action_open = true;
             s.selected_all_app_action = 0;
             if let Some(win) = window_weak.upgrade() {
+                rebuild_all_app_actions(&win, &mut s);
                 sync_ui(&win, &s);
             }
         });
     }
 
-    // 6. All Apps Action Clicked (0: Launch, 1: Toggle Dock)
+    // 6. All Apps Action Clicked
     {
         let window_weak = main_window.as_weak();
         let state_clone = state.clone();
         let app_ref = app_handle.clone();
         main_window.on_all_app_action_clicked(move |action_idx| {
             let mut s = state_clone.borrow_mut();
-            s.selected_all_app_action = action_idx.max(0) as usize;
-            if action_idx == 0 {
-                if let Some(win) = window_weak.upgrade() {
-                    let catalog = win.get_all_apps_list();
-                    if let Some(item) = catalog.row_data(s.selected_all_app) {
-                        s.all_apps_open = false;
-                        s.all_apps_action_open = false;
-                        if item.pkg == "android.settings.SETTINGS" || item.pkg == "settings" {
-                            s.settings_open = true;
-                            s.settings_detail = false;
-                            s.in_appearance_panel = false;
-                            s.selected_setting = 0;
-                        } else {
-                            launch_package(&app_ref, item.pkg.as_str());
-                        }
-                    }
-                }
-            } else {
-                let app_idx = s.selected_all_app;
-                if let Some(pos) = s.dock_indices.iter().position(|&x| x == app_idx) {
-                    if s.dock_indices.len() > 1 {
-                        s.dock_indices.remove(pos);
-                        if s.selected_app >= s.dock_indices.len() {
-                            s.selected_app = s.dock_indices.len().saturating_sub(1);
-                        }
-                    }
-                } else {
-                    s.dock_indices.push(app_idx);
-                }
-                if let Some(win) = window_weak.upgrade() {
-                    update_dock_and_all_apps(&win, &mut s);
-                }
-                s.all_apps_action_open = false;
-            }
+            let a_idx = action_idx.max(0) as usize;
+            s.selected_all_app_action = a_idx;
             if let Some(win) = window_weak.upgrade() {
+                execute_all_app_action(&win, &mut s, &app_ref, a_idx);
+                sync_ui(&win, &s);
+            }
+        });
+    }
+
+    // 6b. Dock Reorder Stepper Clicked
+    {
+        let window_weak = main_window.as_weak();
+        let state_clone = state.clone();
+        main_window.on_dock_reorder_step(move |delta| {
+            let mut s = state_clone.borrow_mut();
+            if let Some(win) = window_weak.upgrade() {
+                if let Some(idx) = (0..win.get_all_app_actions().row_count())
+                    .find(|&i| win.get_all_app_actions().row_data(i).map(|a| a.id == "dock_order").unwrap_or(false))
+                {
+                    s.selected_all_app_action = idx;
+                }
+                step_dock_reorder(&win, &mut s, delta);
+                sync_ui(&win, &s);
+            }
+        });
+    }
+
+    // 6c. Hidden Apps Filter Pill Clicked
+    {
+        let window_weak = main_window.as_weak();
+        let state_clone = state.clone();
+        main_window.on_toggle_hidden_filter_clicked(move || {
+            let mut s = state_clone.borrow_mut();
+            s.show_hidden_apps = !s.show_hidden_apps;
+            s.selected_all_app = 0;
+            if let Some(win) = window_weak.upgrade() {
+                update_dock_and_all_apps(&win, &mut s);
                 sync_ui(&win, &s);
             }
         });
@@ -3363,7 +3670,7 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
 
     // All Apps Studio State
     win.set_all_apps_open(s.all_apps_open);
-    win.set_selected_all_app(s.selected_all_app as i32);
+    win.set_selected_all_app(s.selected_all_app);
     win.set_all_apps_action_open(s.all_apps_action_open);
     win.set_selected_all_app_action(s.selected_all_app_action as i32);
 

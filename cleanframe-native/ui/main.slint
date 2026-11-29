@@ -9,6 +9,7 @@ export struct AppItem {
     brand_color: color,
     in_dock: bool,
     is_vector: bool,
+    is_hidden: bool,
 }
 
 export struct HdmiItem {
@@ -115,40 +116,43 @@ export component MainWindow inherits Window {
 
     // Primary Home Dock Apps (Dynamic)
     in-out property <[AppItem]> apps: [
-        { id: "youtube", name: "SmartTube", pkg: "org.smarttube.stable", icon: @image-url("assets/icons/youtube.svg"), brand_color: #FF0000, in_dock: true, is_vector: true },
-        { id: "spotify", name: "Spotify", pkg: "com.spotify.tv.android", icon: @image-url("assets/icons/spotify.svg"), brand_color: #1DB954, in_dock: true, is_vector: true },
-        { id: "appletv", name: "Apple TV", pkg: "com.apple.atve.androidtv.appletv", icon: @image-url("assets/icons/appletv.svg"), brand_color: #FFFFFF, in_dock: true, is_vector: true },
-        { id: "primevideo", name: "Prime Video", pkg: "com.amazon.amazonvideo.livingroom", icon: @image-url("assets/icons/primevideo.svg"), brand_color: #00A8E1, in_dock: true, is_vector: true },
-        { id: "netflix", name: "Netflix", pkg: "com.netflix.ninja", icon: @image-url("assets/icons/netflix.svg"), brand_color: #E50914, in_dock: true, is_vector: true },
-        { id: "aurora", name: "Aurora Store", pkg: "com.aurora.store", icon: @image-url("assets/icons/aurora.svg"), brand_color: #01C38D, in_dock: true, is_vector: true },
-        { id: "projectivy", name: "Projectivy Launcher", pkg: "com.spocky.projengmenu", icon: @image-url("assets/icons/projectivy.svg"), brand_color: #FF9800, in_dock: true, is_vector: true },
-        { id: "settings", name: "TV Settings", pkg: "android.settings.SETTINGS", icon: @image-url("assets/icons/tvsettings.svg"), brand_color: #007AFF, in_dock: true, is_vector: true }
+        { id: "youtube", name: "SmartTube", pkg: "org.smarttube.stable", icon: @image-url("assets/icons/youtube.svg"), brand_color: #FF0000, in_dock: true, is_vector: true, is_hidden: false },
+        { id: "spotify", name: "Spotify", pkg: "com.spotify.tv.android", icon: @image-url("assets/icons/spotify.svg"), brand_color: #1DB954, in_dock: true, is_vector: true, is_hidden: false },
+        { id: "appletv", name: "Apple TV", pkg: "com.apple.atve.androidtv.appletv", icon: @image-url("assets/icons/appletv.svg"), brand_color: #FFFFFF, in_dock: true, is_vector: true, is_hidden: false },
+        { id: "primevideo", name: "Prime Video", pkg: "com.amazon.amazonvideo.livingroom", icon: @image-url("assets/icons/primevideo.svg"), brand_color: #00A8E1, in_dock: true, is_vector: true, is_hidden: false },
+        { id: "netflix", name: "Netflix", pkg: "com.netflix.ninja", icon: @image-url("assets/icons/netflix.svg"), brand_color: #E50914, in_dock: true, is_vector: true, is_hidden: false },
+        { id: "aurora", name: "Aurora Store", pkg: "com.aurora.store", icon: @image-url("assets/icons/aurora.svg"), brand_color: #01C38D, in_dock: true, is_vector: true, is_hidden: false },
+        { id: "projectivy", name: "Projectivy Launcher", pkg: "com.spocky.projengmenu", icon: @image-url("assets/icons/projectivy.svg"), brand_color: #FF9800, in_dock: true, is_vector: true, is_hidden: false },
+        { id: "settings", name: "TV Settings", pkg: "android.settings.SETTINGS", icon: @image-url("assets/icons/tvsettings.svg"), brand_color: #007AFF, in_dock: true, is_vector: true, is_hidden: false }
     ];
     in-out property <int> selected_app: 3;
 
     // All Applications Master Catalog & Installed Apps
     in-out property <[AppItem]> all_apps_list: [
-        { id: "youtube", name: "SmartTube", pkg: "org.smarttube.stable", icon: @image-url("assets/icons/youtube.svg"), brand_color: #FF0000, in_dock: true, is_vector: true },
-        { id: "spotify", name: "Spotify", pkg: "com.spotify.tv.android", icon: @image-url("assets/icons/spotify.svg"), brand_color: #1DB954, in_dock: true, is_vector: true },
-        { id: "appletv", name: "Apple TV", pkg: "com.apple.atve.androidtv.appletv", icon: @image-url("assets/icons/appletv.svg"), brand_color: #FFFFFF, in_dock: true, is_vector: true },
-        { id: "primevideo", name: "Prime Video", pkg: "com.amazon.amazonvideo.livingroom", icon: @image-url("assets/icons/primevideo.svg"), brand_color: #00A8E1, in_dock: true, is_vector: true },
-        { id: "netflix", name: "Netflix", pkg: "com.netflix.ninja", icon: @image-url("assets/icons/netflix.svg"), brand_color: #E50914, in_dock: true, is_vector: true },
-        { id: "aurora", name: "Aurora Store", pkg: "com.aurora.store", icon: @image-url("assets/icons/aurora.svg"), brand_color: #01C38D, in_dock: true, is_vector: true },
-        { id: "projectivy", name: "Projectivy Launcher", pkg: "com.spocky.projengmenu", icon: @image-url("assets/icons/projectivy.svg"), brand_color: #FF9800, in_dock: true, is_vector: true },
-        { id: "settings", name: "TV Settings", pkg: "android.settings.SETTINGS", icon: @image-url("assets/icons/tvsettings.svg"), brand_color: #007AFF, in_dock: true, is_vector: true },
-        { id: "plex", name: "Plex", pkg: "com.plexapp.android", icon: @image-url("assets/icons/plex.svg"), brand_color: #E5A00D, in_dock: false, is_vector: true },
-        { id: "jellyfin", name: "Jellyfin", pkg: "org.jellyfin.androidtv", icon: @image-url("assets/icons/jellyfin.svg"), brand_color: #AA5CC3, in_dock: false, is_vector: true },
-        { id: "tubi", name: "Tubi TV", pkg: "com.tubitv", icon: @image-url("assets/icons/tubi.svg"), brand_color: #FA3200, in_dock: false, is_vector: true },
-        { id: "disneyplus", name: "Disney+", pkg: "com.disney.disneyplus", icon: @image-url("assets/icons/disneyplus.svg"), brand_color: #113CCF, in_dock: false, is_vector: true },
-        { id: "stremio", name: "Stremio", pkg: "com.stremio.one", icon: @image-url("assets/icons/stremio.svg"), brand_color: #7452A8, in_dock: false, is_vector: true },
-        { id: "livetv", name: "Live TV", pkg: "com.android.tv", icon: @image-url("assets/icons/livetv.svg"), brand_color: #5856D6, in_dock: false, is_vector: true },
-        { id: "mediaplayer", name: "Media Player", pkg: "com.android.gallery3d", icon: @image-url("assets/icons/mediaplayer.svg"), brand_color: #34C759, in_dock: false, is_vector: true },
-        { id: "aptoide", name: "Aptoide TV", pkg: "cm.aptoidetv.pt", icon: @image-url("assets/icons/aptoide.svg"), brand_color: #FF5722, in_dock: false, is_vector: true }
+        { id: "youtube", name: "SmartTube", pkg: "org.smarttube.stable", icon: @image-url("assets/icons/youtube.svg"), brand_color: #FF0000, in_dock: true, is_vector: true, is_hidden: false },
+        { id: "spotify", name: "Spotify", pkg: "com.spotify.tv.android", icon: @image-url("assets/icons/spotify.svg"), brand_color: #1DB954, in_dock: true, is_vector: true, is_hidden: false },
+        { id: "appletv", name: "Apple TV", pkg: "com.apple.atve.androidtv.appletv", icon: @image-url("assets/icons/appletv.svg"), brand_color: #FFFFFF, in_dock: true, is_vector: true, is_hidden: false },
+        { id: "primevideo", name: "Prime Video", pkg: "com.amazon.amazonvideo.livingroom", icon: @image-url("assets/icons/primevideo.svg"), brand_color: #00A8E1, in_dock: true, is_vector: true, is_hidden: false },
+        { id: "netflix", name: "Netflix", pkg: "com.netflix.ninja", icon: @image-url("assets/icons/netflix.svg"), brand_color: #E50914, in_dock: true, is_vector: true, is_hidden: false },
+        { id: "aurora", name: "Aurora Store", pkg: "com.aurora.store", icon: @image-url("assets/icons/aurora.svg"), brand_color: #01C38D, in_dock: true, is_vector: true, is_hidden: false },
+        { id: "projectivy", name: "Projectivy Launcher", pkg: "com.spocky.projengmenu", icon: @image-url("assets/icons/projectivy.svg"), brand_color: #FF9800, in_dock: true, is_vector: true, is_hidden: false },
+        { id: "settings", name: "TV Settings", pkg: "android.settings.SETTINGS", icon: @image-url("assets/icons/tvsettings.svg"), brand_color: #007AFF, in_dock: true, is_vector: true, is_hidden: false },
+        { id: "plex", name: "Plex", pkg: "com.plexapp.android", icon: @image-url("assets/icons/plex.svg"), brand_color: #E5A00D, in_dock: false, is_vector: true, is_hidden: false },
+        { id: "jellyfin", name: "Jellyfin", pkg: "org.jellyfin.androidtv", icon: @image-url("assets/icons/jellyfin.svg"), brand_color: #AA5CC3, in_dock: false, is_vector: true, is_hidden: false },
+        { id: "tubi", name: "Tubi TV", pkg: "com.tubitv", icon: @image-url("assets/icons/tubi.svg"), brand_color: #FA3200, in_dock: false, is_vector: true, is_hidden: false },
+        { id: "disneyplus", name: "Disney+", pkg: "com.disney.disneyplus", icon: @image-url("assets/icons/disneyplus.svg"), brand_color: #113CCF, in_dock: false, is_vector: true, is_hidden: false },
+        { id: "stremio", name: "Stremio", pkg: "com.stremio.one", icon: @image-url("assets/icons/stremio.svg"), brand_color: #7452A8, in_dock: false, is_vector: true, is_hidden: false },
+        { id: "livetv", name: "Live TV", pkg: "com.android.tv", icon: @image-url("assets/icons/livetv.svg"), brand_color: #5856D6, in_dock: false, is_vector: true, is_hidden: false },
+        { id: "mediaplayer", name: "Media Player", pkg: "com.android.gallery3d", icon: @image-url("assets/icons/mediaplayer.svg"), brand_color: #34C759, in_dock: false, is_vector: true, is_hidden: false },
+        { id: "aptoide", name: "Aptoide TV", pkg: "cm.aptoidetv.pt", icon: @image-url("assets/icons/aptoide.svg"), brand_color: #FF5722, in_dock: false, is_vector: true, is_hidden: false }
     ];
     in-out property <bool> all_apps_open: false;
     in-out property <int> selected_all_app: 0;
     in-out property <bool> all_apps_action_open: false;
     in-out property <int> selected_all_app_action: 0;
+    in property <int> hidden_apps_count: 0;
+    in property <bool> show_hidden_apps: false;
+    in property <[DetailOption]> all_app_actions: [];
     in property <bool> use_live_wallpaper: false;
     in property <image> live_wallpaper_image;
     in property <image> live_preview_image;
@@ -263,6 +267,9 @@ export component MainWindow inherits Window {
     callback media_clicked();
     callback all_app_clicked(int);
     callback all_app_action_clicked(int);
+    callback dock_reorder_step(int);
+    callback toggle_hidden_filter_clicked();
+    callback apps_catalog_loaded();
     callback setting_category_clicked(int);
     callback detail_option_clicked(int);
     callback settings_back_clicked();
@@ -2133,10 +2140,49 @@ export component MainWindow inherits Window {
                 Text {
                     x: 0px;
                     y: 30px;
-                    text: "Select an app to launch or pin to your Home Dock";
+                    text: root.show_hidden_apps ?
+                        "Hidden applications — select any app to restore to launcher" :
+                        "Select an app to launch, pin, reorder, hide, or manage";
                     font-size: 11.5px;
                     font-weight: 400;
                     color: root.text_secondary;
+                }
+
+                // Interactive Hidden Apps Filter Pill (focusable via D-Pad Up from row 0)
+                if (root.hidden_apps_count > 0 || root.show_hidden_apps): Rectangle {
+                    property <bool> is_pill_sel: (root.selected_all_app == -1);
+                    x: parent.width - 318px;
+                    y: 8px;
+                    width: 140px;
+                    height: 28px;
+                    border-radius: 14px;
+                    background: is_pill_sel ? root.card_focus_fill :
+                                (root.show_hidden_apps ? root.accent_blue : root.card_idle_fill);
+                    border-width: is_pill_sel ? 1.5px : 1px;
+                    border-color: is_pill_sel ? root.card_focus_border :
+                                  (root.show_hidden_apps ? root.accent_blue : root.card_idle_border);
+
+                    Text {
+                        width: 100%;
+                        height: 100%;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                        text: root.show_hidden_apps ?
+                            "← All Apps" :
+                            ("Hidden (" + root.hidden_apps_count + ")");
+                        font-size: 11px;
+                        font-weight: 600;
+                        color: (!parent.is_pill_sel && root.show_hidden_apps) ? #ffffff : root.text_primary;
+                    }
+
+                    TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.toggle_hidden_filter_clicked();
+                        }
+                    }
                 }
 
                 Rectangle {
@@ -2154,7 +2200,9 @@ export component MainWindow inherits Window {
                         height: 100%;
                         vertical-alignment: center;
                         horizontal-alignment: center;
-                        text: root.apps.length + " Docked · " + root.all_apps_list.length + " Installed";
+                        text: root.show_hidden_apps ?
+                            (root.all_apps_list.length + " Hidden Apps") :
+                            (root.apps.length + " Docked · " + root.all_apps_list.length + " Apps");
                         font-size: 11px;
                         font-weight: 600;
                         color: root.text_primary;
@@ -2166,7 +2214,7 @@ export component MainWindow inherits Window {
             all_apps_grid := Rectangle {
                 property <int> total_rows: Math.ceil(root.all_apps_list.length / 4);
                 property <int> max_scroll_rows: max(0, all_apps_grid.total_rows - 4);
-                property <int> scroll_row: clamp(Math.floor(root.selected_all_app / 4) - 1, 0, all_apps_grid.max_scroll_rows);
+                property <int> scroll_row: clamp(Math.floor(max(0, root.selected_all_app) / 4) - 1, 0, all_apps_grid.max_scroll_rows);
 
                 x: 28px;
                 y: 84px;
@@ -2184,13 +2232,14 @@ export component MainWindow inherits Window {
 
                     for app[i] in root.all_apps_list: Rectangle {
                         property <bool> is_sel: (root.selected_all_app == i);
-                        property <bool> show_badge: (app.in_dock || is_sel);
+                        property <bool> show_badge: (app.in_dock || app.is_hidden || is_sel);
 
                         x: Math.mod(i, 4) * 208px;
                         y: Math.floor(i / 4) * 80px;
                         width: 196px;
                         height: 68px;
                         border-radius: 16px;
+                        opacity: (app.is_hidden && !is_sel) ? 0.72 : 1.0;
                         background: is_sel ? root.card_focus_fill : root.card_idle_fill;
                         border-width: is_sel ? 1.75px : 1px;
                         border-color: is_sel ? root.card_focus_border : root.card_idle_border;
@@ -2228,7 +2277,7 @@ export component MainWindow inherits Window {
                         Text {
                             x: 52px;
                             y: 15px;
-                            width: show_badge ? (parent.width - 106px) : (parent.width - 64px);
+                            width: show_badge ? (parent.width - 110px) : (parent.width - 64px);
                             text: app.name;
                             font-size: 12.5px;
                             font-weight: 600;
@@ -2239,8 +2288,8 @@ export component MainWindow inherits Window {
                         Text {
                             x: 52px;
                             y: 35px;
-                            width: show_badge ? (parent.width - 106px) : (parent.width - 64px);
-                            text: is_sel ? app.pkg : (app.in_dock ? "Pinned on Home" : "TV Application");
+                            width: show_badge ? (parent.width - 110px) : (parent.width - 64px);
+                            text: is_sel ? app.pkg : (app.is_hidden ? "Hidden App" : (app.in_dock ? "Pinned on Home" : "TV Application"));
                             font-size: 9.5px;
                             font-weight: 400;
                             color: is_sel ? root.text_on_focus_sub : root.text_muted;
@@ -2248,22 +2297,23 @@ export component MainWindow inherits Window {
                         }
 
                         if show_badge: Rectangle {
-                            x: parent.width - 48px;
+                            x: parent.width - 52px;
                             y: (parent.height - 18px) / 2;
-                            width: 36px;
+                            width: 40px;
                             height: 18px;
                             border-radius: 9px;
-                            background: app.in_dock ? root.accent_blue : root.chip_idle_fill;
+                            background: app.is_hidden ? root.chip_idle_fill :
+                                        (app.in_dock ? root.accent_blue : root.chip_idle_fill);
 
                             Text {
                                 width: 100%;
                                 height: 100%;
                                 vertical-alignment: center;
                                 horizontal-alignment: center;
-                                text: app.in_dock ? "Dock" : "+ Add";
+                                text: app.is_hidden ? "Hidden" : (app.in_dock ? "Dock" : "+ Add");
                                 font-size: 8.5px;
                                 font-weight: 700;
-                                color: app.in_dock ? #ffffff : root.text_primary;
+                                color: (!app.is_hidden && app.in_dock) ? #ffffff : root.text_primary;
                             }
                         }
 
@@ -2328,10 +2378,13 @@ export component MainWindow inherits Window {
                 animate opacity { duration: root.slide_duration; easing: ease-out; }
 
                 Rectangle {
-                    x: (parent.width - 392px) / 2;
-                    y: root.all_apps_action_open ? ((parent.height - 238px) / 2) : ((parent.height - 218px) / 2);
-                    width: 392px;
-                    height: 238px;
+                    property <bool> cur_ok: (root.selected_all_app >= 0 && root.selected_all_app < root.all_apps_list.length);
+                    property <length> sheet_h: 114px + max(2, root.all_app_actions.length) * 48px;
+
+                    x: (parent.width - 416px) / 2;
+                    y: root.all_apps_action_open ? ((parent.height - sheet_h) / 2) : ((parent.height - sheet_h) / 2 + 12px);
+                    width: 416px;
+                    height: sheet_h;
                     border-radius: 24px;
                     background: root.panel_surface;
                     border-width: 1px;
@@ -2342,7 +2395,7 @@ export component MainWindow inherits Window {
                     // Header
                     Rectangle {
                         x: 20px;
-                        y: 18px;
+                        y: 16px;
                         width: parent.width - 40px;
                         height: 48px;
 
@@ -2356,7 +2409,7 @@ export component MainWindow inherits Window {
                             border-width: 1px;
                             border-color: root.card_idle_border;
 
-                            if (root.selected_all_app < root.all_apps_list.length && root.all_apps_list[root.selected_all_app].is_vector && !root.is_custom_icon_pack): Image {
+                            if (cur_ok && root.all_apps_list[root.selected_all_app].is_vector && !root.is_custom_icon_pack): Image {
                                 x: 6px;
                                 y: 6px;
                                 width: 32px;
@@ -2366,7 +2419,7 @@ export component MainWindow inherits Window {
                                 colorize: (root.current_icon_pack == "Full Color") ?
                                     root.all_apps_list[root.selected_all_app].brand_color : root.text_primary;
                             }
-                            if (root.selected_all_app < root.all_apps_list.length && (!root.all_apps_list[root.selected_all_app].is_vector || root.is_custom_icon_pack)): Image {
+                            if (cur_ok && (!root.all_apps_list[root.selected_all_app].is_vector || root.is_custom_icon_pack)): Image {
                                 x: 6px;
                                 y: 6px;
                                 width: 32px;
@@ -2376,7 +2429,7 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        if (root.selected_all_app < root.all_apps_list.length): Text {
+                        if cur_ok: Text {
                             x: 56px;
                             y: 4px;
                             width: parent.width - 150px;
@@ -2387,7 +2440,7 @@ export component MainWindow inherits Window {
                             overflow: elide;
                         }
 
-                        if (root.selected_all_app < root.all_apps_list.length): Text {
+                        if cur_ok: Text {
                             x: 56px;
                             y: 25px;
                             width: parent.width - 150px;
@@ -2404,123 +2457,181 @@ export component MainWindow inherits Window {
                             width: 82px;
                             height: 24px;
                             border-radius: 12px;
-                            background: (root.selected_all_app < root.all_apps_list.length && root.all_apps_list[root.selected_all_app].in_dock) ?
-                                rgba(48, 209, 88, 0.22) : root.card_idle_fill;
+                            background: (cur_ok && root.all_apps_list[root.selected_all_app].is_hidden) ? root.chip_idle_fill :
+                                        (cur_ok && root.all_apps_list[root.selected_all_app].in_dock) ?
+                                        rgba(48, 209, 88, 0.22) : root.card_idle_fill;
 
                             Text {
                                 width: 100%;
                                 height: 100%;
                                 vertical-alignment: center;
                                 horizontal-alignment: center;
-                                text: (root.selected_all_app < root.all_apps_list.length && root.all_apps_list[root.selected_all_app].in_dock) ?
-                                    "In Dock" : "Unpinned";
+                                text: (cur_ok && root.all_apps_list[root.selected_all_app].is_hidden) ? "Hidden" :
+                                      (cur_ok && root.all_apps_list[root.selected_all_app].in_dock) ? "In Dock" : "Unpinned";
                                 font-size: 10px;
                                 font-weight: 600;
-                                color: (root.selected_all_app < root.all_apps_list.length && root.all_apps_list[root.selected_all_app].in_dock) ?
+                                color: (cur_ok && !root.all_apps_list[root.selected_all_app].is_hidden && root.all_apps_list[root.selected_all_app].in_dock) ?
                                     (root.opt_dark ? root.accent_green : #15803D) : root.text_secondary;
                             }
                         }
                     }
 
-                    // Action 0: Launch Application
+                    // Dynamic Actions List
                     Rectangle {
-                        property <bool> is_sel: (root.selected_all_app_action == 0);
                         x: 20px;
-                        y: 78px;
+                        y: 74px;
                         width: parent.width - 40px;
-                        height: 48px;
-                        border-radius: 14px;
-                        background: is_sel ? root.card_focus_fill : root.card_idle_fill;
-                        border-width: is_sel ? 1.75px : 1px;
-                        border-color: is_sel ? root.card_focus_border : root.card_idle_border;
+                        height: max(84px, root.all_app_actions.length * 48px);
 
-                        Text {
-                            x: 16px;
-                            y: 0px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            text: "Launch Application";
-                            font-size: 13px;
-                            font-weight: 600;
-                            color: root.text_primary;
+                        // Sliding focus highlight
+                        if (root.all_app_actions.length > 0): Rectangle {
+                            x: 0px;
+                            y: max(0, root.selected_all_app_action) * 48px;
+                            width: parent.width;
+                            height: 42px;
+                            border-radius: 13px;
+                            background: root.card_focus_fill;
+                            border-width: 1.75px;
+                            border-color: root.card_focus_border;
+
+                            animate y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         }
 
-                        Text {
-                            x: parent.width - 28px;
-                            y: 0px;
-                            width: 16px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            horizontal-alignment: center;
-                            text: "›";
-                            font-size: 18px;
-                            font-weight: 600;
-                            color: is_sel ? root.text_primary : root.text_muted;
-                        }
+                        for act[a_i] in root.all_app_actions: Rectangle {
+                            property <bool> is_sel: (root.selected_all_app_action == a_i);
+                            property <bool> is_destruct: (act.id == "uninstall");
 
-                        TouchArea {
-                            width: 100%;
-                            height: 100%;
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.all_app_action_clicked(0);
+                            x: 0px;
+                            y: a_i * 48px;
+                            width: parent.width;
+                            height: 42px;
+                            border-radius: 13px;
+                            background: is_sel ? transparent : root.card_idle_fill;
+                            border-width: is_sel ? 0px : 1px;
+                            border-color: root.card_idle_border;
+
+                            Text {
+                                x: 16px;
+                                y: 0px;
+                                width: (act.kind == "cycle") ? (parent.width - 142px) : (parent.width - 46px);
+                                height: parent.height;
+                                vertical-alignment: center;
+                                text: act.title;
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: is_destruct ? (root.opt_dark ? #FF6961 : #DC2626) : root.text_primary;
+                                overflow: elide;
                             }
-                        }
-                    }
 
-                    // Action 1: Pin / Unpin Dock
-                    Rectangle {
-                        property <bool> is_sel: (root.selected_all_app_action == 1);
-                        x: 20px;
-                        y: 134px;
-                        width: parent.width - 40px;
-                        height: 48px;
-                        border-radius: 14px;
-                        background: is_sel ? root.card_focus_fill : root.card_idle_fill;
-                        border-width: is_sel ? 1.75px : 1px;
-                        border-color: is_sel ? root.card_focus_border : root.card_idle_border;
+                            if (act.kind == "cycle"): Rectangle {
+                                x: parent.width - 122px;
+                                y: (parent.height - 26px) / 2;
+                                width: 110px;
+                                height: 26px;
+                                border-radius: 13px;
+                                background: is_sel ?
+                                    (root.opt_dark ? rgba(10, 132, 255, 0.34) : rgba(10, 132, 255, 0.16)) :
+                                    root.chip_idle_fill;
+                                border-width: 1px;
+                                border-color: is_sel ?
+                                    (root.opt_dark ? rgba(10, 132, 255, 0.72) : rgba(10, 132, 255, 0.55)) :
+                                    root.chip_idle_border;
 
-                        Text {
-                            x: 16px;
-                            y: 0px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            text: (root.selected_all_app < root.all_apps_list.length && root.all_apps_list[root.selected_all_app].in_dock) ?
-                                "Remove from Home Dock" : "Add to Home Dock";
-                            font-size: 13px;
-                            font-weight: 600;
-                            color: root.text_primary;
-                        }
+                                Text {
+                                    x: 6px;
+                                    y: 0px;
+                                    width: 16px;
+                                    height: parent.height;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: center;
+                                    text: "‹";
+                                    font-size: 13px;
+                                    font-weight: 700;
+                                    color: is_sel ? (root.opt_dark ? #ffffff : #0055CC) : root.text_secondary;
+                                }
 
-                        Text {
-                            x: parent.width - 28px;
-                            y: 0px;
-                            width: 16px;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            horizontal-alignment: center;
-                            text: "›";
-                            font-size: 18px;
-                            font-weight: 600;
-                            color: is_sel ? root.text_primary : root.text_muted;
-                        }
+                                Text {
+                                    x: 20px;
+                                    y: 0px;
+                                    width: parent.width - 40px;
+                                    height: parent.height;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: center;
+                                    text: act.value_text;
+                                    font-size: 10.5px;
+                                    font-weight: 700;
+                                    color: is_sel ? (root.opt_dark ? #ffffff : #0055CC) : root.text_primary;
+                                }
 
-                        TouchArea {
-                            width: 100%;
-                            height: 100%;
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.all_app_action_clicked(1);
+                                Text {
+                                    x: parent.width - 22px;
+                                    y: 0px;
+                                    width: 16px;
+                                    height: parent.height;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: center;
+                                    text: "›";
+                                    font-size: 13px;
+                                    font-weight: 700;
+                                    color: is_sel ? (root.opt_dark ? #ffffff : #0055CC) : root.text_secondary;
+                                }
+
+                                TouchArea {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: parent.width / 2;
+                                    height: parent.height;
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.dock_reorder_step(-1);
+                                    }
+                                }
+
+                                TouchArea {
+                                    x: parent.width / 2;
+                                    y: 0px;
+                                    width: parent.width / 2;
+                                    height: parent.height;
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.dock_reorder_step(1);
+                                    }
+                                }
+                            }
+
+                            if (act.kind == "nav"): Text {
+                                x: parent.width - 28px;
+                                y: 0px;
+                                width: 16px;
+                                height: parent.height;
+                                vertical-alignment: center;
+                                horizontal-alignment: center;
+                                text: "›";
+                                font-size: 18px;
+                                font-weight: 600;
+                                color: is_sel ? (is_destruct ? (root.opt_dark ? #FF6961 : #DC2626) : root.text_primary) : root.text_muted;
+                            }
+
+                            if (act.kind == "nav"): TouchArea {
+                                width: 100%;
+                                height: 100%;
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.all_app_action_clicked(a_i);
+                                }
                             }
                         }
                     }
 
                     Text {
                         x: 20px;
-                        y: parent.height - 32px;
+                        y: parent.height - 30px;
                         width: parent.width - 40px;
                         horizontal-alignment: center;
-                        text: "OK  Select   ·   Back  Cancel";
+                        text: (root.selected_all_app_action >= 0 && root.selected_all_app_action < root.all_app_actions.length &&
+                               root.all_app_actions[root.selected_all_app_action].id == "dock_order") ?
+                            "‹ ›  Move Dock Position   ·   OK  Done   ·   Back  Close" :
+                            "OK  Select   ·   Back  Cancel";
                         font-size: 11px;
                         font-weight: 500;
                         color: root.text_secondary;
