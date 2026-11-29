@@ -1,5 +1,10 @@
 import "./assets/fonts/Geist-Variable.ttf";
+import "./assets/fonts/Outfit-Variable.ttf";
+import "./assets/fonts/SpaceGrotesk-Variable.ttf";
+import "./assets/fonts/Jost-Variable.ttf";
 import "./assets/fonts/Newsreader-Variable.ttf";
+import "./assets/fonts/Fraunces-Variable.ttf";
+import "./assets/fonts/JetBrainsMono-Variable.ttf";
 
 export struct AppItem {
     id: string,
@@ -63,8 +68,15 @@ component LiquidGlassPanel inherits Rectangle {
 export component MainWindow inherits Window {
     width: 960px;
     height: 540px;
-    default-font-family: (root.current_font == "Newsreader") ? "Newsreader" :
-                         (root.current_font == "System Sans") ? "sans-serif" : "Geist";
+    property <string> active_font_family:
+        (root.current_font == "Outfit") ? "Outfit" :
+        (root.current_font == "Space Grotesk") ? "Space Grotesk" :
+        (root.current_font == "Jost") ? "Jost" :
+        (root.current_font == "Newsreader") ? "Newsreader" :
+        (root.current_font == "Fraunces") ? "Fraunces" :
+        (root.current_font == "JetBrains Mono") ? "JetBrains Mono" :
+        (root.current_font == "System Sans") ? "sans-serif" : "Geist";
+    default-font-family: root.active_font_family;
 
     // Unified Design System Tokens (Adaptive Dark / Frosted Light)
     property <color> modal_scrim: root.opt_dark ? rgba(6, 8, 12, 0.72) : rgba(16, 20, 28, 0.36);
@@ -1426,7 +1438,13 @@ export component MainWindow inherits Window {
 
                         for opt[o_idx] in root.detail_options: Rectangle {
                             property <bool> is_sel: (root.selected_detail_option == o_idx);
-                            property <length> slider_seg_w: (self.width - 30px) / max(1, opt.segments.length);
+                            property <bool> is_hscroll: (opt.segments.length > 7);
+                            property <length> slider_track_pad: is_hscroll ? 11px : 3px;
+                            property <length> slider_seg_w: is_hscroll ?
+                                ((self.width - 24px - 22px) / 4) :
+                                ((self.width - 30px) / max(1, opt.segments.length));
+                            property <int> seg_scroll_idx: is_hscroll ?
+                                max(0, min(opt.segments.length - 4, opt.selected_seg - 1)) : 0;
                             x: 0px;
                             y: opt.y_pos;
                             width: parent.width;
@@ -1494,56 +1512,112 @@ export component MainWindow inherits Window {
                                         (is_sel ? rgba(255, 255, 255, 0.22) : rgba(255, 255, 255, 0.11)) :
                                         (is_sel ? rgba(15, 23, 36, 0.14) : rgba(15, 23, 36, 0.09));
 
-                                    // Sliding Active Pill
-                                    if (opt.segments.length > 0 && opt.selected_seg >= 0 && opt.selected_seg < opt.segments.length): Rectangle {
-                                        x: 3px + opt.selected_seg * slider_seg_w;
-                                        y: 3px;
-                                        width: slider_seg_w;
-                                        height: 26px;
-                                        border-radius: 13px;
-                                        background: root.opt_dark ?
-                                            (is_sel ? @linear-gradient(160deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.14) 100%) :
-                                                      @linear-gradient(160deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.09) 100%)) :
-                                            #ffffff;
-                                        border-width: is_sel ? 1.5px : 1px;
-                                        border-color: root.opt_dark ?
-                                            (is_sel ? #ffffff : rgba(255, 255, 255, 0.36)) :
-                                            (is_sel ? root.card_focus_border : rgba(15, 23, 36, 0.16));
+                                    // Horizontally scrollable capsule strip (slides only when > 7 segments)
+                                    Rectangle {
+                                        x: -(seg_scroll_idx * slider_seg_w);
+                                        y: 0px;
+                                        width: slider_track_pad * 2 + opt.segments.length * slider_seg_w;
+                                        height: parent.height;
 
-                                        animate x, width { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                        animate x { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                                        // Sliding Active Pill
+                                        if (opt.segments.length > 0 && opt.selected_seg >= 0 && opt.selected_seg < opt.segments.length): Rectangle {
+                                            x: slider_track_pad + opt.selected_seg * slider_seg_w;
+                                            y: 3px;
+                                            width: slider_seg_w;
+                                            height: 26px;
+                                            border-radius: 13px;
+                                            background: root.opt_dark ?
+                                                (is_sel ? @linear-gradient(160deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.14) 100%) :
+                                                          @linear-gradient(160deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.09) 100%)) :
+                                                #ffffff;
+                                            border-width: is_sel ? 1.5px : 1px;
+                                            border-color: root.opt_dark ?
+                                                (is_sel ? #ffffff : rgba(255, 255, 255, 0.36)) :
+                                                (is_sel ? root.card_focus_border : rgba(15, 23, 36, 0.16));
+
+                                            animate x, width { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                        }
+
+                                        for seg[s_i] in opt.segments: Rectangle {
+                                            property <bool> seg_active: (opt.selected_seg == s_i);
+                                            x: slider_track_pad + s_i * slider_seg_w;
+                                            y: 3px;
+                                            width: slider_seg_w;
+                                            height: 26px;
+                                            border-radius: 13px;
+
+                                            Text {
+                                                x: is_hscroll ? 3px : 4px;
+                                                y: 0px;
+                                                width: parent.width - (is_hscroll ? 6px : 8px);
+                                                height: parent.height;
+                                                vertical-alignment: center;
+                                                horizontal-alignment: center;
+                                                text: seg;
+                                                font-family: (opt.id == "nav_font") ? ((seg == "System Sans") ? "sans-serif" : seg) : root.active_font_family;
+                                                font-size: (opt.id == "nav_font") ? 9.5px : (opt.segments.length >= 6) ? 9.5px : (opt.segments.length >= 4) ? 10px : 10.5px;
+                                                font-weight: seg_active ? 600 : 500;
+                                                color: seg_active ?
+                                                    (root.opt_dark ? #ffffff : (is_sel ? #0055CC : #11161F)) :
+                                                    (root.opt_dark ? rgba(255, 255, 255, 0.62) : rgba(17, 22, 31, 0.60));
+                                                overflow: elide;
+                                            }
+
+                                            TouchArea {
+                                                width: 100%;
+                                                height: 100%;
+                                                mouse-cursor: pointer;
+                                                clicked => {
+                                                    root.detail_segment_clicked(o_idx, s_i);
+                                                }
+                                            }
+                                        }
                                     }
 
-                                    for seg[s_i] in opt.segments: Rectangle {
-                                        property <bool> seg_active: (opt.selected_seg == s_i);
-                                        x: 3px + s_i * slider_seg_w;
-                                        y: 3px;
-                                        width: slider_seg_w;
-                                        height: 26px;
-                                        border-radius: 13px;
-
+                                    // Edge Overflow Chevrons (only for horizontally scrollable sliders)
+                                    if (is_hscroll && seg_scroll_idx > 0): Rectangle {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: 14px;
+                                        height: parent.height;
+                                        background: root.opt_dark ?
+                                            @linear-gradient(90deg, rgba(12, 16, 24, 0.88) 0%, rgba(12, 16, 24, 0.0) 100%) :
+                                            @linear-gradient(90deg, rgba(226, 230, 238, 0.92) 0%, rgba(226, 230, 238, 0.0) 100%);
                                         Text {
-                                            x: 4px;
+                                            x: 2px;
                                             y: 0px;
-                                            width: parent.width - 8px;
+                                            width: 10px;
                                             height: parent.height;
                                             vertical-alignment: center;
                                             horizontal-alignment: center;
-                                            text: seg;
-                                            font-size: (opt.segments.length >= 6) ? 9.5px : (opt.segments.length >= 4) ? 10px : 10.5px;
-                                            font-weight: seg_active ? 600 : 500;
-                                            color: seg_active ?
-                                                (root.opt_dark ? #ffffff : (is_sel ? #0055CC : #11161F)) :
-                                                (root.opt_dark ? rgba(255, 255, 255, 0.62) : rgba(17, 22, 31, 0.60));
-                                            overflow: elide;
+                                            text: "‹";
+                                            font-size: 11px;
+                                            font-weight: 700;
+                                            color: root.text_secondary;
                                         }
+                                    }
 
-                                        TouchArea {
-                                            width: 100%;
-                                            height: 100%;
-                                            mouse-cursor: pointer;
-                                            clicked => {
-                                                root.detail_segment_clicked(o_idx, s_i);
-                                            }
+                                    if (is_hscroll && (seg_scroll_idx + 4) < opt.segments.length): Rectangle {
+                                        x: parent.width - 14px;
+                                        y: 0px;
+                                        width: 14px;
+                                        height: parent.height;
+                                        background: root.opt_dark ?
+                                            @linear-gradient(270deg, rgba(12, 16, 24, 0.88) 0%, rgba(12, 16, 24, 0.0) 100%) :
+                                            @linear-gradient(270deg, rgba(226, 230, 238, 0.92) 0%, rgba(226, 230, 238, 0.0) 100%);
+                                        Text {
+                                            x: 2px;
+                                            y: 0px;
+                                            width: 10px;
+                                            height: parent.height;
+                                            vertical-alignment: center;
+                                            horizontal-alignment: center;
+                                            text: "›";
+                                            font-size: 11px;
+                                            font-weight: 700;
+                                            color: root.text_secondary;
                                         }
                                     }
                                 }

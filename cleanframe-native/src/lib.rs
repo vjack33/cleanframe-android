@@ -339,10 +339,10 @@ fn load_prefs_and_restore(win: &MainWindow, app: &slint::android::AndroidApp, s:
                     s.layout_mode = if v == "List" { "List" } else { "Dock" };
                 }
                 "typography" => {
-                    s.typography = match v {
-                        "Newsreader" => "Newsreader",
-                        "System Sans" | "Roboto" => "System Sans",
-                        _ => "Geist",
+                    s.typography = if v == "Roboto" {
+                        "System Sans"
+                    } else {
+                        TYPOGRAPHY_FONTS.iter().copied().find(|&f| f == v).unwrap_or("Geist")
                     };
                 }
                 "focus_style" => {
@@ -3304,7 +3304,7 @@ fn get_detail_options_len(s: &AppState) -> usize {
         "visual_effects" => 3,
         "system_inputs" => 3,
         "background" => WALLPAPERS.len(),
-        "typography" => 3,
+        "typography" => TYPOGRAPHY_FONTS.len(),
         "inputs" => HDMI_IDS.len(),
         "samsung" => 2,
         "editor" => 1,
@@ -3315,7 +3315,16 @@ fn get_detail_options_len(s: &AppState) -> usize {
 
 const FOCUS_STYLES: [&str; 3] = ["Glass Plate", "Round", "Minimal Type"];
 const LAYOUT_MODES: [&str; 2] = ["Dock", "List"];
-const TYPOGRAPHY_FONTS: [&str; 3] = ["Geist", "Newsreader", "System Sans"];
+const TYPOGRAPHY_FONTS: [&str; 8] = [
+    "Geist",
+    "Outfit",
+    "Space Grotesk",
+    "Jost",
+    "Newsreader",
+    "Fraunces",
+    "JetBrains Mono",
+    "System Sans",
+];
 const WP_FEEDS: [&str; 4] = ["Built-in", "Bing Daily", "4K Categories", "Unsplash"];
 const WP_CATEGORIES: [(&str, &str); 6] = [
     ("Nature & Mist", "Nature"),
