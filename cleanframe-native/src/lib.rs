@@ -104,6 +104,17 @@ pub const FOCUS_BLUR_DESCS: [&str; 4] = [
 ];
 pub const FOCUS_BLUR_RADII: [f32; 4] = [0.0, 8.0, 18.0, 32.0];
 
+#[derive(Clone, Debug)]
+pub struct FetchedWallpaper {
+    pub id: String,
+    pub source: String,
+    pub category: String,
+    pub title: String,
+    pub credit: String,
+    pub thumb_url: String,
+    pub full_url: String,
+}
+
 #[derive(Default)]
 pub struct AppState {
     pub active_zone: &'static str, // "apps" | "inputs" | "util" | "media"
@@ -167,6 +178,15 @@ pub struct AppState {
     pub live_preview_image: slint::Image,
     pub live_title: String,
     pub live_credit: String,
+    pub fetched_items: Vec<FetchedWallpaper>,
+    pub selected_fetched_id: String,
+    pub fetched_catalog_ts: String,
+    pub fetched_batch_source: String,
+    pub fetched_batch_category: String,
+    pub is_fetching_batch: bool,
+    pub is_fetching_full: bool,
+    pub fetched_thumbs: std::cell::RefCell<std::collections::HashMap<String, slint::Image>>,
+    pub cached_preview_key: std::cell::RefCell<String>,
     pub data_dir: Option<std::path::PathBuf>,
     pub saved_prefs_sig: std::cell::RefCell<String>,
     pub cached_builtin_idx: std::cell::RefCell<Option<usize>>,
@@ -258,7 +278,7 @@ fn decode_live_wallpapers(app: &slint::android::AndroidApp, img_path: &std::path
 
 fn build_prefs_string(_win: &MainWindow, s: &AppState) -> String {
     format!(
-        "wallpaper_idx={}\nwallpaper_source={}\nwallpaper_category={}\nauto_switch_secs={}\nlayout_mode={}\ntypography={}\nfocus_style={}\nicon_pack={}\ndark_mode={}\nincrease_contrast={}\nreduce_motion={}\ndock_pkgs={}\nhidden_pkgs={}\n",
+        "wallpaper_idx={}\nwallpaper_source={}\nwallpaper_category={}\nauto_switch_secs={}\nlayout_mode={}\ntypography={}\nfocus_style={}\nicon_pack={}\ndark_mode={}\nincrease_contrast={}\nreduce_motion={}\ndock_pkgs={}\nhidden_pkgs={}\nselected_fetched_id={}\n",
         s.wallpaper_idx,
         s.wallpaper_source,
         s.wallpaper_category,
@@ -272,6 +292,7 @@ fn build_prefs_string(_win: &MainWindow, s: &AppState) -> String {
         s.reduce_motion,
         s.dock_pkgs.join(","),
         s.hidden_pkgs.join(","),
+        s.selected_fetched_id,
     )
 }
 
@@ -373,6 +394,9 @@ fn load_prefs_and_restore(win: &MainWindow, app: &slint::android::AndroidApp, s:
                         }
                     }
                 }
+                "selected_fetched_id" => {
+                    s.selected_fetched_id = v.to_string();
+                }
                 _ => {}
             }
         }
@@ -429,6 +453,8 @@ fn load_prefs_and_restore(win: &MainWindow, app: &slint::android::AndroidApp, s:
         update_dock_and_all_apps(win, s);
     }
 
+    reload_fetched_catalog_if_changed(s);
+
     // Load ONLY the active Frame 1 wallpaper (~20ms via libjpeg-turbo inSampleSize)
     if s.wallpaper_source == "Built-in" {
         let wp_id = WALLPAPERS[s.wallpaper_idx.min(WALLPAPERS.len() - 1)].id;
@@ -447,6 +473,9 @@ fn load_prefs_and_restore(win: &MainWindow, app: &slint::android::AndroidApp, s:
                         s.last_live_timestamp = lines[2].trim().to_string();
                         s.live_title = lines[0].trim().to_string();
                         s.live_credit = lines[1].trim().to_string();
+                        if s.selected_fetched_id.is_empty() && lines.len() >= 4 {
+                            s.selected_fetched_id = lines[3].trim().to_string();
+                        }
                         s.live_wallpaper_image = main_img;
                         s.live_preview_image = preview_img;
                     }
@@ -457,7 +486,8 @@ fn load_prefs_and_restore(win: &MainWindow, app: &slint::android::AndroidApp, s:
             if let Some(img) = load_asset_wallpaper(app, wp_id, s.max_ui_w, s.max_ui_h) {
                 s.builtin_wallpaper_image = img;
             }
-            trigger_wallpaper_fetch(app, s.wallpaper_source, s.live_fetch_seq, s.wallpaper_category);
+            s.is_fetching_batch = true;
+            trigger_wallpaper_batch_fetch(app, s.wallpaper_source, 1, s.wallpaper_category, true);
         }
     }
 
@@ -545,18 +575,17 @@ fn disable_soft_keyboard(app: &slint::android::AndroidApp) {
     }
 }
 
-fn trigger_wallpaper_fetch(app: &slint::android::AndroidApp, source: &str, idx: i32, category: &str) {
+fn with_wallpaper_fetcher<F>(app: &slint::android::AndroidApp, f: F)
+where
+    F: FnOnce(&mut jni::JNIEnv<'_>, &jni::objects::JObject<'_>, jni::objects::JClass<'_>),
+{
     unsafe {
         let vm_ptr = app.vm_as_ptr() as *mut jni::sys::JavaVM;
-        if vm_ptr.is_null() { return; }
-        let vm = match jni::JavaVM::from_raw(vm_ptr) {
-            Ok(v) => v,
-            Err(_) => return,
-        };
-        let mut env = match vm.attach_current_thread() {
-            Ok(e) => e,
-            Err(_) => return,
-        };
+        if vm_ptr.is_null() {
+            return;
+        }
+        let Ok(vm) = jni::JavaVM::from_raw(vm_ptr) else { return; };
+        let Ok(mut env) = vm.attach_current_thread() else { return; };
         let activity = jni::objects::JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject);
         let loader = match env.call_method(&activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[]) {
             Ok(v) => match v.l() {
@@ -585,22 +614,193 @@ fn trigger_wallpaper_fetch(app: &slint::android::AndroidApp, source: &str, idx: 
             }
         };
         let fetcher_cls: jni::objects::JClass = cls_obj.into();
+        f(&mut env, &activity, fetcher_cls);
+    }
+}
+
+fn trigger_wallpaper_batch_fetch(
+    app: &slint::android::AndroidApp,
+    source: &str,
+    page: i32,
+    category: &str,
+    apply_first: bool,
+) {
+    with_wallpaper_fetcher(app, |env, activity, fetcher_cls| {
         let Ok(src_str) = env.new_string(source) else { return; };
         let Ok(cat_str) = env.new_string(category) else { return; };
         if env.call_static_method(
             fetcher_cls,
-            "fetchAsync",
-            "(Landroid/content/Context;Ljava/lang/String;ILjava/lang/String;)V",
+            "fetchBatchAsync",
+            "(Landroid/content/Context;Ljava/lang/String;ILjava/lang/String;Z)V",
             &[
-                jni::objects::JValue::Object(&activity),
+                jni::objects::JValue::Object(activity),
                 jni::objects::JValue::Object(&src_str),
-                jni::objects::JValue::Int(idx),
+                jni::objects::JValue::Int(page.max(1)),
                 jni::objects::JValue::Object(&cat_str),
+                jni::objects::JValue::Bool(if apply_first { 1 } else { 0 }),
             ],
         ).is_err() {
             let _ = env.exception_clear();
         }
+    });
+}
+
+fn trigger_wallpaper_full_download(app: &slint::android::AndroidApp, item: &FetchedWallpaper) {
+    with_wallpaper_fetcher(app, |env, activity, fetcher_cls| {
+        let (Ok(s_id), Ok(s_full), Ok(s_fb), Ok(s_title), Ok(s_credit)) = (
+            env.new_string(&item.id),
+            env.new_string(&item.full_url),
+            env.new_string(""),
+            env.new_string(&item.title),
+            env.new_string(&item.credit),
+        ) else {
+            return;
+        };
+        if env.call_static_method(
+            fetcher_cls,
+            "downloadFullAsync",
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+            &[
+                jni::objects::JValue::Object(activity),
+                jni::objects::JValue::Object(&s_id),
+                jni::objects::JValue::Object(&s_full),
+                jni::objects::JValue::Object(&s_fb),
+                jni::objects::JValue::Object(&s_title),
+                jni::objects::JValue::Object(&s_credit),
+            ],
+        ).is_err() {
+            let _ = env.exception_clear();
+        }
+    });
+}
+
+fn reload_fetched_catalog_if_changed(s: &mut AppState) -> bool {
+    let Some(dir) = s.data_dir.as_ref() else { return false; };
+    let meta_path = dir.join("fetched_batch_meta.txt");
+    let Ok(meta_str) = std::fs::read_to_string(&meta_path) else { return false; };
+    let lines: Vec<&str> = meta_str.lines().collect();
+    if lines.len() < 3 {
+        return false;
     }
+    let ts = lines[0].trim();
+    if ts.is_empty() || ts == s.fetched_catalog_ts {
+        return false;
+    }
+    let old_ids: Vec<String> = s.fetched_items.iter().map(|x| x.id.clone()).collect();
+    s.fetched_catalog_ts = ts.to_string();
+    s.fetched_batch_source = lines[1].trim().to_string();
+    s.fetched_batch_category = lines[2].trim().to_string();
+    s.is_fetching_batch = lines.get(5).map(|x| x.trim() == "loading").unwrap_or(false);
+
+    let mut items = Vec::new();
+    let cat_path = dir.join("fetched_catalog.txt");
+    if let Ok(cat_str) = std::fs::read_to_string(&cat_path) {
+        for line in cat_str.lines() {
+            let parts: Vec<&str> = line.split('\t').collect();
+            if parts.len() >= 7 && !parts[0].trim().is_empty() {
+                items.push(FetchedWallpaper {
+                    id: parts[0].trim().to_string(),
+                    source: parts[1].trim().to_string(),
+                    category: parts[2].trim().to_string(),
+                    title: parts[3].trim().to_string(),
+                    credit: parts[4].trim().to_string(),
+                    thumb_url: parts[5].trim().to_string(),
+                    full_url: parts[6].trim().to_string(),
+                });
+            }
+        }
+    }
+    let new_ids: Vec<String> = items.iter().map(|x| x.id.clone()).collect();
+    s.fetched_items = items;
+    if new_ids != old_ids {
+        s.fetched_thumbs.borrow_mut().clear();
+        s.cached_preview_key.borrow_mut().clear();
+    }
+    true
+}
+
+fn poll_new_fetched_thumbs(app: Option<&slint::android::AndroidApp>, s: &AppState) -> bool {
+    let ids: Vec<String> = {
+        let cached = s.fetched_thumbs.borrow();
+        s.fetched_items
+            .iter()
+            .filter(|it| !cached.contains_key(&it.id))
+            .map(|it| it.id.clone())
+            .collect()
+    };
+    let mut loaded_any = false;
+    for id in ids {
+        if get_fetched_thumb_image(app, s, &id).is_some() {
+            loaded_any = true;
+        }
+    }
+    loaded_any
+}
+
+fn get_fetched_thumb_image(
+    app: Option<&slint::android::AndroidApp>,
+    s: &AppState,
+    id: &str,
+) -> Option<slint::Image> {
+    if let Some(img) = s.fetched_thumbs.borrow().get(id) {
+        return Some(img.clone());
+    }
+    let thumb_path = s.data_dir.as_ref()?.join("fetched_thumbs").join(format!("{}.jpg", id));
+    if !thumb_path.exists() {
+        return None;
+    }
+    let img = image::open(&thumb_path)
+        .ok()
+        .map(|dyn_img| {
+            let rgba = dyn_img.to_rgba8();
+            let (w, h) = rgba.dimensions();
+            blur::pixels_to_image(rgba.as_raw(), w, h)
+        })
+        .or_else(|| app.and_then(|a| load_file_wallpaper(a, &thumb_path, 640, 360)))?;
+    s.fetched_thumbs.borrow_mut().insert(id.to_string(), img.clone());
+    Some(img)
+}
+
+fn static_feed_name(src: &str) -> &'static str {
+    match src {
+        "Bing Daily" => "Bing Daily",
+        "Unsplash" => "Unsplash",
+        _ => "4K Categories",
+    }
+}
+
+fn apply_fetched_wallpaper(s: &mut AppState, app: &slint::android::AndroidApp, item_idx: usize) {
+    let Some(item) = s.fetched_items.get(item_idx).cloned() else { return; };
+    s.selected_fetched_id = item.id.clone();
+    s.wallpaper_source = static_feed_name(&item.source);
+    s.live_title = item.title.clone();
+    s.live_credit = item.credit.clone();
+    s.dock_frost_cache.borrow_mut().take();
+    s.cached_live_ts.borrow_mut().clear();
+    s.cached_preview_key.borrow_mut().clear();
+
+    let cached_full = s
+        .data_dir
+        .as_ref()
+        .map(|d| d.join("fetched_full").join(format!("{}.jpg", item.id)))
+        .filter(|p| p.exists());
+    if let Some(full_path) = cached_full {
+        s.is_fetching_full = false;
+        if let Some((main_img, preview_img)) = decode_live_wallpapers(app, &full_path, s.max_ui_w, s.max_ui_h) {
+            s.live_wallpaper_image = main_img;
+            s.live_preview_image = preview_img;
+            s.last_live_timestamp = format!("cached_{}", item.id);
+        }
+    } else {
+        s.is_fetching_full = true;
+        if let Some(thumb) = get_fetched_thumb_image(Some(app), s, &item.id) {
+            s.live_wallpaper_image = thumb.clone();
+            s.live_preview_image = thumb;
+            s.last_live_timestamp = format!("thumb_{}", item.id);
+        }
+    }
+
+    trigger_wallpaper_full_download(app, &item);
 }
 
 impl AppState {
@@ -1617,8 +1817,11 @@ fn detail_row(id: &str, kind: &str, title: &str, desc: &str, value_text: &str, a
         active,
         segments: Default::default(),
         selected_seg: 0,
+        x_pos: 0.0,
         y_pos: 0.0,
+        row_w: 392.0,
         row_h: 48.0,
+        thumbnail: Default::default(),
     }
 }
 
@@ -1635,8 +1838,35 @@ fn detail_slider(id: &str, title: &str, value_text: &str, active: bool, segs: &[
         active,
         segments: seg_model.into(),
         selected_seg: selected_seg as i32,
+        x_pos: 0.0,
         y_pos: 0.0,
+        row_w: 392.0,
         row_h: 78.0,
+        thumbnail: Default::default(),
+    }
+}
+
+fn detail_thumb(
+    id: &str,
+    title: &str,
+    thumb: Option<slint::Image>,
+    value_text: &str,
+    active: bool,
+) -> DetailOption {
+    DetailOption {
+        id: id.into(),
+        kind: "thumb".into(),
+        title: title.into(),
+        desc: "".into(),
+        value_text: value_text.into(),
+        active,
+        segments: Default::default(),
+        selected_seg: 0,
+        x_pos: 0.0,
+        y_pos: 0.0,
+        row_w: 192.0,
+        row_h: 108.0,
+        thumbnail: thumb.unwrap_or_default(),
     }
 }
 
@@ -2300,6 +2530,15 @@ fn android_main(app: slint::android::AndroidApp) {
         live_preview_image: slint::Image::default(),
         live_title: String::new(),
         live_credit: String::new(),
+        fetched_items: Vec::new(),
+        selected_fetched_id: String::new(),
+        fetched_catalog_ts: String::new(),
+        fetched_batch_source: String::new(),
+        fetched_batch_category: String::new(),
+        is_fetching_batch: false,
+        is_fetching_full: false,
+        fetched_thumbs: std::cell::RefCell::new(std::collections::HashMap::new()),
+        cached_preview_key: std::cell::RefCell::new(String::new()),
         data_dir: app.internal_data_path(),
         saved_prefs_sig: std::cell::RefCell::new(String::new()),
         cached_builtin_idx: std::cell::RefCell::new(None),
@@ -2433,16 +2672,18 @@ fn android_main(app: slint::android::AndroidApp) {
         );
     }
 
-    // Live Wallpaper Poll & Auto-Switch Timer (Every 2 seconds)
+    // Live Wallpaper Catalog & Full-4K Poll Timer (Every 1 second)
     let live_wp_timer = slint::Timer::default();
     {
         let window_weak = main_window.as_weak();
         let state_ref = state.clone();
         let app_ref = app_handle.clone();
+        let mut failed_live_ts = String::new();
         live_wp_timer.start(
             slint::TimerMode::Repeated,
-            std::time::Duration::from_secs(2),
+            std::time::Duration::from_millis(500),
             move || {
+                let mut need_sync = false;
                 let now_secs = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default()
@@ -2452,14 +2693,31 @@ fn android_main(app: slint::android::AndroidApp) {
                     if s.auto_switch_secs > 0 && now_secs >= s.last_switch_epoch.saturating_add(s.auto_switch_secs) {
                         s.last_switch_epoch = now_secs;
                         if s.wallpaper_source != "Built-in" {
-                            s.live_fetch_seq = s.live_fetch_seq.wrapping_add(1);
-                            trigger_wallpaper_fetch(&app_ref, s.wallpaper_source, s.live_fetch_seq, s.wallpaper_category);
+                            if !s.fetched_items.is_empty() {
+                                let cur = s
+                                    .fetched_items
+                                    .iter()
+                                    .position(|x| x.id == s.selected_fetched_id)
+                                    .unwrap_or(0);
+                                let nxt = (cur + 1) % s.fetched_items.len();
+                                apply_fetched_wallpaper(&mut s, &app_ref, nxt);
+                                need_sync = true;
+                            } else if !s.is_fetching_batch {
+                                s.live_fetch_seq = s.live_fetch_seq.wrapping_add(1).max(1);
+                                s.is_fetching_batch = true;
+                                trigger_wallpaper_batch_fetch(
+                                    &app_ref,
+                                    s.wallpaper_source,
+                                    s.live_fetch_seq,
+                                    s.wallpaper_category,
+                                    true,
+                                );
+                                need_sync = true;
+                            }
                         } else {
                             s.wallpaper_idx = (s.wallpaper_idx + 1) % WALLPAPERS.len();
                             save_art_wallpaper_for_dream(&app_ref, s.wallpaper_idx);
-                            if let Some(win) = window_weak.upgrade() {
-                                sync_ui(&win, &s);
-                            }
+                            need_sync = true;
                         }
                     }
                 }
@@ -2475,34 +2733,90 @@ fn android_main(app: slint::android::AndroidApp) {
                         s.hidden_pkgs.retain(|p| p != &pending_pkg);
                         if let Some(win) = window_weak.upgrade() {
                             update_dock_and_all_apps(&win, &mut s);
-                            sync_ui(&win, &s);
+                        }
+                        need_sync = true;
+                    }
+                }
+
+                {
+                    let mut s = state_ref.borrow_mut();
+                    if reload_fetched_catalog_if_changed(&mut s) {
+                        if s.current_group == "fetched_wp" {
+                            let max_opt = if s.fetched_items.is_empty() && s.is_fetching_batch {
+                                6
+                            } else {
+                                s.fetched_items.len() as i32
+                            };
+                            if s.selected_detail_option > max_opt {
+                                s.selected_detail_option = max_opt;
+                            }
+                        }
+                        need_sync = true;
+                    }
+                    if !s.fetched_items.is_empty()
+                        && (s.is_fetching_batch
+                            || (s.settings_open && s.settings_detail && s.current_group == "fetched_wp"))
+                    {
+                        if poll_new_fetched_thumbs(Some(&app_ref), &s) {
+                            need_sync = true;
                         }
                     }
                 }
 
-                let Some(dir) = app_ref.internal_data_path() else { return; };
-                let meta_path = dir.join("live_meta.txt");
-                let Ok(meta_str) = std::fs::read_to_string(&meta_path) else { return; };
-                let lines: Vec<&str> = meta_str.lines().collect();
-                if lines.len() < 3 { return; }
-                let ts = lines[2].trim();
-                if ts.is_empty() { return; }
-                let already_loaded = state_ref.borrow().last_live_timestamp == ts;
-                if already_loaded { return; }
-                let img_path = dir.join("live_wallpaper.jpg");
-                let (max_w, max_h) = {
-                    let s = state_ref.borrow();
-                    (s.max_ui_w, s.max_ui_h)
-                };
-                let Some((main_img, preview_img)) = decode_live_wallpapers(&app_ref, &img_path, max_w, max_h) else { return; };
-                let mut s = state_ref.borrow_mut();
-                s.last_live_timestamp = ts.to_string();
-                s.live_title = lines[0].trim().to_string();
-                s.live_credit = lines[1].trim().to_string();
-                s.live_wallpaper_image = main_img;
-                s.live_preview_image = preview_img;
-                if let Some(win) = window_weak.upgrade() {
-                    sync_ui(&win, &s);
+                if let Some(dir) = app_ref.internal_data_path() {
+                    let meta_path = dir.join("live_meta.txt");
+                    if let Ok(meta_str) = std::fs::read_to_string(&meta_path) {
+                        let lines: Vec<&str> = meta_str.lines().collect();
+                        if lines.len() >= 3 {
+                            let ts = lines[2].trim();
+                            let meta_id = lines.get(3).map(|x| x.trim()).unwrap_or("");
+                            let (already_loaded, already_cached_4k) = {
+                                let s = state_ref.borrow();
+                                (
+                                    ts.is_empty() || s.last_live_timestamp == ts,
+                                    !meta_id.is_empty()
+                                        && s.selected_fetched_id == meta_id
+                                        && s.last_live_timestamp == format!("cached_{}", meta_id),
+                                )
+                            };
+                            if !already_loaded && already_cached_4k {
+                                let mut s = state_ref.borrow_mut();
+                                s.last_live_timestamp = ts.to_string();
+                                s.is_fetching_full = false;
+                                *s.cached_live_ts.borrow_mut() = ts.to_string();
+                            } else if !already_loaded && failed_live_ts != ts {
+                                let img_path = dir.join("live_wallpaper.jpg");
+                                let (max_w, max_h) = {
+                                    let s = state_ref.borrow();
+                                    (s.max_ui_w, s.max_ui_h)
+                                };
+                                if let Some((main_img, preview_img)) = decode_live_wallpapers(&app_ref, &img_path, max_w, max_h) {
+                                    failed_live_ts.clear();
+                                    let mut s = state_ref.borrow_mut();
+                                    s.last_live_timestamp = ts.to_string();
+                                    s.live_title = lines[0].trim().to_string();
+                                    s.live_credit = lines[1].trim().to_string();
+                                    if !meta_id.is_empty() {
+                                        s.selected_fetched_id = meta_id.to_string();
+                                    }
+                                    s.is_fetching_full = false;
+                                    s.live_wallpaper_image = main_img;
+                                    s.live_preview_image = preview_img;
+                                    s.dock_frost_cache.borrow_mut().take();
+                                    s.cached_preview_key.borrow_mut().clear();
+                                    need_sync = true;
+                                } else {
+                                    failed_live_ts = ts.to_string();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if need_sync {
+                    if let Some(win) = window_weak.upgrade() {
+                        sync_ui(&win, &state_ref.borrow());
+                    }
                 }
             },
         );
@@ -2545,7 +2859,14 @@ fn android_main(app: slint::android::AndroidApp) {
                 }
             } else if s.settings_open {
                 if s.settings_detail {
-                    if s.selected_detail_option > -1 {
+                    if s.current_group == "fetched_wp" {
+                        match s.selected_detail_option {
+                            1 | 2 => s.selected_detail_option = 0,
+                            opt if opt > 2 => s.selected_detail_option -= 2,
+                            0 => s.selected_detail_option = -1,
+                            _ => {}
+                        }
+                    } else if s.selected_detail_option > -1 {
                         s.selected_detail_option -= 1;
                     }
                 } else if s.selected_setting > 0 {
@@ -2611,7 +2932,14 @@ fn android_main(app: slint::android::AndroidApp) {
             } else if s.settings_open {
                 if s.settings_detail {
                     let max_opt = get_detail_options_len(&s) as i32 - 1;
-                    if s.selected_detail_option < max_opt {
+                    if s.current_group == "fetched_wp" {
+                        match s.selected_detail_option {
+                            -1 => s.selected_detail_option = 0,
+                            0 if max_opt >= 1 => s.selected_detail_option = 1,
+                            opt if opt >= 1 && opt + 2 <= max_opt => s.selected_detail_option += 2,
+                            _ => {}
+                        }
+                    } else if s.selected_detail_option < max_opt {
                         s.selected_detail_option += 1;
                     }
                 } else if s.selected_setting < 3 {
@@ -3254,6 +3582,11 @@ fn handle_settings_back(s: &mut AppState) {
                 s.detail_back_text = "‹ Settings";
             }
         }
+        "fetched_wp" => {
+            s.current_group = "wallpaper_type";
+            s.selected_detail_option = 2;
+            s.detail_back_text = "‹ Settings";
+        }
         "background" | "typography" => {
             s.current_group = "wallpaper_type";
             s.selected_detail_option = 4;
@@ -3304,6 +3637,13 @@ fn get_detail_options_len(s: &AppState) -> usize {
         "visual_effects" => 3,
         "system_inputs" => 3,
         "background" => WALLPAPERS.len(),
+        "fetched_wp" => {
+            if s.fetched_items.is_empty() && s.is_fetching_batch {
+                7
+            } else {
+                1 + s.fetched_items.len()
+            }
+        }
         "typography" => TYPOGRAPHY_FONTS.len(),
         "inputs" => HDMI_IDS.len(),
         "samsung" => 2,
@@ -3441,11 +3781,19 @@ fn adjust_detail_setting(
             if nxt != cur {
                 s.wallpaper_source = WP_FEEDS[nxt];
                 if s.wallpaper_source != "Built-in" {
+                    s.live_fetch_seq = 1;
+                    s.is_fetching_batch = true;
                     s.last_switch_epoch = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .unwrap_or_default()
                         .as_secs();
-                    trigger_wallpaper_fetch(app, s.wallpaper_source, s.live_fetch_seq, s.wallpaper_category);
+                    trigger_wallpaper_batch_fetch(
+                        app,
+                        s.wallpaper_source,
+                        s.live_fetch_seq,
+                        s.wallpaper_category,
+                        true,
+                    );
                 }
             }
             true
@@ -3455,19 +3803,30 @@ fn adjust_detail_setting(
                 .iter()
                 .position(|&(full, _)| full == s.wallpaper_category)
                 .unwrap_or(0);
-            let nxt = slider_index(cur, WP_CATEGORIES.len(), mode);
+            let nxt = if matches!(mode, DetailAdjust::Activate) {
+                cur
+            } else {
+                slider_index(cur, WP_CATEGORIES.len(), mode)
+            };
             let should_fetch = nxt != cur || matches!(mode, DetailAdjust::Activate | DetailAdjust::SetSegment(_));
             if should_fetch {
                 s.wallpaper_category = WP_CATEGORIES[nxt].0;
-                if s.wallpaper_source == "Built-in" || s.wallpaper_source == "Bing Daily" {
+                if s.wallpaper_source != "4K Categories" {
                     s.wallpaper_source = "4K Categories";
                 }
-                s.live_fetch_seq = s.live_fetch_seq.wrapping_add(1);
+                s.live_fetch_seq = s.live_fetch_seq.wrapping_add(1).max(1);
+                s.is_fetching_batch = true;
                 s.last_switch_epoch = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_secs();
-                trigger_wallpaper_fetch(app, s.wallpaper_source, s.live_fetch_seq, s.wallpaper_category);
+                trigger_wallpaper_batch_fetch(
+                    app,
+                    s.wallpaper_source,
+                    s.live_fetch_seq,
+                    s.wallpaper_category,
+                    true,
+                );
             }
             true
         }
@@ -3475,15 +3834,57 @@ fn adjust_detail_setting(
             if matches!(mode, DetailAdjust::Left) {
                 return false;
             }
-            if s.wallpaper_source == "Built-in" {
-                s.wallpaper_source = "4K Categories";
+            s.current_group = "fetched_wp";
+            s.detail_back_text = "‹ Wallpaper, Icons & Typography";
+            if s.fetched_items.is_empty() && !s.is_fetching_batch {
+                let src = if s.wallpaper_source == "Built-in" { "4K Categories" } else { s.wallpaper_source };
+                s.live_fetch_seq = s.live_fetch_seq.wrapping_add(1).max(1);
+                s.is_fetching_batch = true;
+                trigger_wallpaper_batch_fetch(app, src, s.live_fetch_seq, s.wallpaper_category, false);
+                s.selected_detail_option = 0;
+            } else if let Some(pos) = s.fetched_items.iter().position(|x| x.id == s.selected_fetched_id) {
+                s.selected_detail_option = (pos + 1) as i32;
+            } else if !s.fetched_items.is_empty() {
+                s.selected_detail_option = 1;
+            } else {
+                s.selected_detail_option = 0;
             }
-            s.live_fetch_seq = s.live_fetch_seq.wrapping_add(1);
-            s.last_switch_epoch = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs();
-            trigger_wallpaper_fetch(app, s.wallpaper_source, s.live_fetch_seq, s.wallpaper_category);
+            true
+        }
+        ("fetched_wp", opt) => {
+            let max_opt = get_detail_options_len(s) as i32 - 1;
+            if matches!(mode, DetailAdjust::Left) {
+                if opt >= 1 && (opt % 2 == 0) {
+                    s.selected_detail_option -= 1;
+                    return true;
+                }
+                return false;
+            }
+            if matches!(mode, DetailAdjust::Right) {
+                if opt >= 1 && (opt % 2 == 1) && opt + 1 <= max_opt {
+                    s.selected_detail_option += 1;
+                }
+                return true;
+            }
+            if opt == 0 {
+                if !s.is_fetching_batch {
+                    let src = if s.wallpaper_source == "Built-in" {
+                        if s.fetched_batch_source.is_empty() { "4K Categories" } else { static_feed_name(&s.fetched_batch_source) }
+                    } else {
+                        s.wallpaper_source
+                    };
+                    s.live_fetch_seq = s.live_fetch_seq.wrapping_add(1).max(1);
+                    s.is_fetching_batch = true;
+                    s.last_switch_epoch = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs();
+                    trigger_wallpaper_batch_fetch(app, src, s.live_fetch_seq, s.wallpaper_category, false);
+                }
+            } else if opt >= 1 && ((opt - 1) as usize) < s.fetched_items.len() {
+                let idx = (opt - 1) as usize;
+                apply_fetched_wallpaper(s, app, idx);
+            }
             true
         }
         ("wallpaper_type", 3) => {
@@ -3621,19 +4022,35 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
         && s.current_group == "background"
         && s.selected_detail_option >= 0
         && (s.selected_detail_option as usize) < WALLPAPERS.len();
+    let hovered_fetched_item = if s.settings_open
+        && s.settings_detail
+        && s.current_group == "fetched_wp"
+        && s.selected_detail_option >= 1
+    {
+        s.fetched_items.get((s.selected_detail_option - 1) as usize)
+    } else {
+        None
+    };
+    let hovered_fetched_img = hovered_fetched_item
+        .and_then(|hf| get_fetched_thumb_image(s.app.as_ref(), s, &hf.id));
     let preview_idx = if hovered_bg {
         s.selected_detail_option as usize
     } else {
         s.wallpaper_idx
     };
-    let preview_live = if hovered_bg { false } else { use_live };
+    let preview_live = if hovered_bg {
+        false
+    } else if hovered_fetched_img.as_ref().map(|img| img.size().width > 0).unwrap_or(false) {
+        true
+    } else {
+        use_live
+    };
     win.set_use_live_wallpaper(use_live);
     win.set_preview_wallpaper_idx(preview_idx as i32);
     win.set_preview_use_live(preview_live);
     if use_live {
         if *s.cached_live_ts.borrow() != s.last_live_timestamp {
             win.set_live_wallpaper_image(s.live_wallpaper_image.clone());
-            win.set_live_preview_image(s.live_preview_image.clone());
             *s.cached_live_ts.borrow_mut() = s.last_live_timestamp.clone();
         }
     } else if *s.cached_builtin_idx.borrow() != Some(s.wallpaper_idx) {
@@ -3646,6 +4063,19 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
             }
         }
         *s.cached_builtin_idx.borrow_mut() = Some(s.wallpaper_idx);
+    }
+    let desired_preview_key = if let (Some(hf), Some(_)) = (hovered_fetched_item, hovered_fetched_img.as_ref()) {
+        format!("hover:{}", hf.id)
+    } else {
+        format!("live:{}", s.last_live_timestamp)
+    };
+    if *s.cached_preview_key.borrow() != desired_preview_key {
+        if let Some(hover_img) = hovered_fetched_img.clone() {
+            win.set_live_preview_image(hover_img);
+        } else {
+            win.set_live_preview_image(s.live_preview_image.clone());
+        }
+        *s.cached_preview_key.borrow_mut() = desired_preview_key;
     }
     win.set_current_layout(s.layout_mode.into());
     win.set_current_font(s.typography.into());
@@ -3719,6 +4149,8 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
     let preview_name = if preview_idx < WALLPAPERS.len() { WALLPAPERS[preview_idx].name } else { wp_name };
     let wp_summary = if hovered_bg {
         format!("Preview: {}", preview_name)
+    } else if let Some(hf) = hovered_fetched_item {
+        format!("Preview: {}", hf.title)
     } else if use_live && !s.live_title.is_empty() {
         if (s.wallpaper_source == "4K Categories" || s.wallpaper_source == "Unsplash")
             && s.live_title.starts_with(s.wallpaper_category)
@@ -3739,8 +4171,14 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
         86400 => "Every 24 hr",
         _ => "Off",
     };
-    let source_label = if hovered_bg || s.wallpaper_source == "Built-in" {
+    let source_label = if hovered_bg || (s.wallpaper_source == "Built-in" && hovered_fetched_item.is_none()) {
         "Built-in · 4K UHD".to_string()
+    } else if let Some(hf) = hovered_fetched_item {
+        if hf.source == "Bing Daily" {
+            "Bing Daily · 4K UHD".to_string()
+        } else {
+            format!("{} · {}", hf.source, hf.category)
+        }
     } else if s.wallpaper_source == "Bing Daily" {
         "Bing Daily · 4K UHD".to_string()
     } else {
@@ -3797,15 +4235,19 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
     }
 
     win.set_detail_back_text(s.detail_back_text.into());
+    win.set_is_fetching_wallpaper(s.is_fetching_batch || s.is_fetching_full);
 
     // Rebuild or update Detail Submenu Options in-place when group or values change (NOT on Up/Down highlight!)
     if s.settings_open && s.settings_detail {
+        let fetched_thumb_cnt = s.fetched_thumbs.borrow().len();
         let detail_sig = format!(
-            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
             s.current_group, s.focus_style, s.layout_mode, s.icon_pack,
             s.wallpaper_source, s.wallpaper_category, s.live_title, s.auto_switch_secs,
             s.wallpaper_idx, s.typography, s.dark_mode, s.increase_contrast,
-            s.reduce_motion, s.selected_input, s.installed_icon_packs.len()
+            s.reduce_motion, s.selected_input, s.installed_icon_packs.len(),
+            s.fetched_catalog_ts, s.is_fetching_batch, s.is_fetching_full,
+            s.selected_fetched_id, s.fetched_items.len(), fetched_thumb_cnt
         );
         if *s.cached_detail_sig.borrow() != detail_sig {
             *s.cached_detail_sig.borrow_mut() = detail_sig;
@@ -3853,25 +4295,86 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
                         WP_TIMERS[4].1, WP_TIMERS[5].1, WP_TIMERS[6].1,
                     ];
                     let font_seg = TYPOGRAPHY_FONTS.iter().position(|&x| x == s.typography).unwrap_or(0);
-                    let fetch_desc = if !s.live_title.is_empty() && s.wallpaper_source != "Built-in" {
-                        format!("Active: {}", s.live_title)
+                    let fetched_desc = if s.is_fetching_batch {
+                        "Fetching curated 4K wallpapers & thumbnails...".to_string()
+                    } else if !s.fetched_items.is_empty() {
+                        format!(
+                            "{} wallpapers fetched ({}) · Tap to browse & preview",
+                            s.fetched_items.len(),
+                            if s.fetched_batch_source.is_empty() { s.wallpaper_source } else { s.fetched_batch_source.as_str() }
+                        )
                     } else {
-                        "Download a fresh 4K UHD wallpaper now".to_string()
+                        "Browse & pick from a fetched batch of 4K wallpapers".to_string()
                     };
                     rows.push(detail_slider("wp_feed", "Wallpaper Feed", s.wallpaper_source, s.wallpaper_source != "Built-in", &WP_FEEDS, feed_seg));
                     rows.push(detail_slider(
                         "wp_cat",
                         "Wallpaper Category",
                         s.wallpaper_category,
-                        s.wallpaper_source == "4K Categories" || s.wallpaper_source == "Unsplash",
+                        s.wallpaper_source == "4K Categories",
                         &cat_shorts,
                         cat_seg,
                     ));
-                    rows.push(detail_row("wp_fetch", "action", "Fetch New Wallpaper Now", &fetch_desc, "", false));
+                    rows.push(detail_row(
+                        "nav_fetched",
+                        "nav",
+                        "Fetched Wallpapers",
+                        &fetched_desc,
+                        if s.is_fetching_batch { "syncing" } else { "" },
+                        s.wallpaper_source != "Built-in" && !s.fetched_items.is_empty(),
+                    ));
                     rows.push(detail_slider("wp_timer", "Switch Wallpaper After", &interval_label, s.auto_switch_secs > 0, &timer_shorts, timer_seg));
                     rows.push(detail_row("nav_bg", "nav", "Built-in 4K Landscapes", &format!("Current: {} (15 4K photos)", wp_name), "", s.wallpaper_source == "Built-in"));
                     rows.push(detail_row("nav_icons", "nav", "Icon Pack", &format!("Current: {}", s.icon_pack), "", true));
                     rows.push(detail_slider("nav_font", "Typography", s.typography, false, &TYPOGRAPHY_FONTS, font_seg));
+                }
+                "fetched_wp" => {
+                    win.set_detail_title("Fetched Wallpapers".into());
+                    let active_src = if s.wallpaper_source == "Built-in" {
+                        if s.fetched_batch_source.is_empty() { "4K Categories" } else { s.fetched_batch_source.as_str() }
+                    } else {
+                        s.wallpaper_source
+                    };
+                    let subtitle = if s.is_fetching_batch && s.fetched_items.is_empty() {
+                        format!("Fetching catalog from {}...", active_src)
+                    } else if s.is_fetching_batch {
+                        format!("Loading thumbnails from {} ({})...", active_src, s.fetched_items.len())
+                    } else if s.fetched_items.is_empty() {
+                        "Press OK on Fetch Fresh Batch to download curated 4K photos.".to_string()
+                    } else {
+                        format!("{} photos ({} · {}) — Hover to preview, OK to set.", s.fetched_items.len(), s.fetched_batch_source, s.fetched_batch_category)
+                    };
+                    win.set_detail_desc(subtitle.into());
+                    let active_scope = if active_src == "Bing Daily" {
+                        "Bing Daily · 4K UHD".to_string()
+                    } else if active_src == "Unsplash" {
+                        "Unsplash · Curated".to_string()
+                    } else {
+                        format!("{} · {}", active_src, s.wallpaper_category)
+                    };
+                    let fetch_desc = if s.is_fetching_batch {
+                        format!("Downloading previews from {}...", active_src)
+                    } else {
+                        format!("Load new batch from {}", active_scope)
+                    };
+                    let fetch_pill = if s.is_fetching_batch { "Syncing" } else { "Fetch ›" };
+                    rows.push(detail_row("wp_fetch_more", "action", "Fetch Fresh Batch", &fetch_desc, fetch_pill, s.is_fetching_batch));
+                    if s.fetched_items.is_empty() && s.is_fetching_batch {
+                        for k in 0..6 {
+                            rows.push(detail_thumb(&format!("skel_{}", k), "", None, "loading", false));
+                        }
+                    } else {
+                        for item in &s.fetched_items {
+                            let thumb_img = get_fetched_thumb_image(s.app.as_ref(), s, &item.id);
+                            let active = s.wallpaper_source != "Built-in" && s.selected_fetched_id == item.id;
+                            let badge_state = if active && s.is_fetching_full {
+                                "4k_loading"
+                            } else {
+                                ""
+                            };
+                            rows.push(detail_thumb(&format!("fwp_{}", item.id), &item.title, thumb_img, badge_state, active));
+                        }
+                    }
                 }
                 "visual_effects" => {
                     win.set_detail_title("Accessibility & Display".into());
@@ -3914,15 +4417,42 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
                 }
             }
 
-            let mut y_acc: f32 = 0.0;
-            for r in &mut rows {
-                let h = if r.kind == "slider" { 78.0 } else { 48.0 };
-                r.y_pos = y_acc;
-                r.row_h = h;
-                y_acc += h + 6.0;
+            if s.current_group == "fetched_wp" {
+                let mut grid_idx: usize = 0;
+                for (i, r) in rows.iter_mut().enumerate() {
+                    if i == 0 {
+                        r.x_pos = 0.0;
+                        r.y_pos = 0.0;
+                        r.row_w = 392.0;
+                        r.row_h = 46.0;
+                    } else {
+                        let col = (grid_idx % 2) as f32;
+                        let g_row = (grid_idx / 2) as f32;
+                        r.x_pos = col * 200.0;
+                        r.y_pos = 54.0 + g_row * 116.0;
+                        r.row_w = 192.0;
+                        r.row_h = 108.0;
+                        grid_idx += 1;
+                    }
+                }
+            } else {
+                let mut y_acc: f32 = 0.0;
+                for r in &mut rows {
+                    let h = if r.kind == "slider" { 78.0 } else { 48.0 };
+                    r.x_pos = 0.0;
+                    r.y_pos = y_acc;
+                    r.row_w = 392.0;
+                    r.row_h = h;
+                    y_acc += h + 6.0;
+                }
             }
 
-            let layout_key = (s.current_group, s.installed_icon_packs.len());
+            let extra_cnt = if s.current_group == "fetched_wp" {
+                rows.len().saturating_sub(1)
+            } else {
+                s.installed_icon_packs.len()
+            };
+            let layout_key = (s.current_group, extra_cnt);
             let same_layout = *s.cached_detail_layout.borrow() == Some(layout_key)
                 && win.get_detail_options().row_count() == rows.len();
             if same_layout {
@@ -3938,18 +4468,21 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
             }
         }
 
-        // Keep Focus Frame & Viewport Scroll synchronized smoothly for variable-height rows
+        // Keep Focus Frame & Viewport Scroll synchronized smoothly for variable-height rows & grids
         let model = win.get_detail_options();
         let count = model.row_count();
-        let content_h = if count > 0 {
-            model.row_data(count - 1).map(|r| r.y_pos + r.row_h).unwrap_or(0.0)
-        } else {
-            0.0
-        };
+        let mut content_h: f32 = 0.0;
+        for i in 0..count {
+            if let Some(r) = model.row_data(i) {
+                content_h = content_h.max(r.y_pos + r.row_h);
+            }
+        }
         win.set_detail_content_height(content_h);
         if s.selected_detail_option >= 0 && (s.selected_detail_option as usize) < count {
             if let Some(sel) = model.row_data(s.selected_detail_option as usize) {
+                win.set_detail_focus_x(sel.x_pos);
                 win.set_detail_focus_y(sel.y_pos);
+                win.set_detail_focus_w(sel.row_w);
                 win.set_detail_focus_h(sel.row_h);
                 let max_scroll = (content_h - 318.0).max(0.0);
                 let mut scroll = s.detail_scroll_y.get().clamp(0.0, max_scroll);
@@ -3965,7 +4498,9 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
                 win.set_detail_scroll_y(scroll);
             }
         } else {
+            win.set_detail_focus_x(0.0);
             win.set_detail_focus_y(0.0);
+            win.set_detail_focus_w(392.0);
             win.set_detail_focus_h(48.0);
             s.detail_scroll_y.set(0.0);
             win.set_detail_scroll_y(0.0);

@@ -31,15 +31,36 @@ export struct SettingItem {
 
 export struct DetailOption {
     id: string,
-    kind: string, // "nav" | "toggle" | "cycle" | "slider" | "radio" | "action"
+    kind: string, // "nav" | "toggle" | "cycle" | "slider" | "radio" | "action" | "thumb"
     title: string,
     desc: string,
     value_text: string,
     active: bool,
     segments: [string],
     selected_seg: int,
+    x_pos: length,
     y_pos: length,
+    row_w: length,
     row_h: length,
+    thumbnail: image,
+}
+
+component GlassSpinner inherits Rectangle {
+    in property <color> dot_color: #ffffff;
+    width: 18px;
+    height: 18px;
+
+    for idx in 6: Rectangle {
+        property <angle> ang: (animation-tick() / 1ms) * 0.42deg + idx * 60deg;
+        property <length> r: (parent.width - 4px) * 0.36;
+        x: (parent.width - 3px) / 2 + r * cos(ang);
+        y: (parent.height - 3px) / 2 + r * sin(ang);
+        width: 3px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: root.dot_color;
+        opacity: 0.25 + 0.75 * ((idx + 1) / 6.0);
+    }
 }
 
 component LiquidGlassPanel inherits Rectangle {
@@ -214,16 +235,21 @@ export component MainWindow inherits Window {
     property <length> anim_setting_y: root.selected_setting * 82px;
     animate anim_setting_y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
-    // Settings Detail Slide (Level 1: variable-height cards, synced smoothly from Rust)
+    // Settings Detail Slide (Level 1: variable-height/grid cards, synced smoothly from Rust)
     in property <length> detail_scroll_y: 0px;
+    in property <length> detail_focus_x: 0px;
     in property <length> detail_focus_y: 0px;
+    in property <length> detail_focus_w: 392px;
     in property <length> detail_focus_h: 48px;
     in property <length> detail_content_height: 320px;
+    in property <bool> is_fetching_wallpaper: false;
     property <length> anim_detail_scroll_y: root.detail_scroll_y;
     animate anim_detail_scroll_y { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    property <length> anim_detail_x: root.detail_focus_x;
     property <length> anim_detail_y: root.detail_focus_y;
+    property <length> anim_detail_w: root.detail_focus_w;
     property <length> anim_detail_h: root.detail_focus_h;
-    animate anim_detail_y, anim_detail_h { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate anim_detail_x, anim_detail_y, anim_detail_w, anim_detail_h { duration: root.slide_duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
     // Now Playing State
     in property <bool> now_playing_visible: false;
@@ -1426,11 +1452,11 @@ export component MainWindow inherits Window {
 
                         // Unified Translucent Focus Capsule
                         if (root.selected_detail_option >= 0): Rectangle {
-                            x: 0px;
+                            x: root.anim_detail_x;
                             y: root.anim_detail_y;
-                            width: parent.width;
+                            width: root.anim_detail_w;
                             height: root.anim_detail_h;
-                            border-radius: 14px;
+                            border-radius: (root.anim_detail_w < 300px) ? 12px : 14px;
                             background: root.card_focus_fill;
                             border-width: 1.75px;
                             border-color: root.card_focus_border;
@@ -1445,13 +1471,13 @@ export component MainWindow inherits Window {
                                 ((self.width - 30px) / max(1, opt.segments.length));
                             property <int> seg_scroll_idx: is_hscroll ?
                                 max(0, min(opt.segments.length - 4, opt.selected_seg - 1)) : 0;
-                            x: 0px;
+                            x: opt.x_pos;
                             y: opt.y_pos;
-                            width: parent.width;
+                            width: (opt.row_w > 0px) ? opt.row_w : parent.width;
                             height: opt.row_h;
-                            border-radius: 14px;
-                            background: is_sel ? transparent : root.card_idle_fill;
-                            border-width: is_sel ? 0px : 1px;
+                            border-radius: (opt.kind == "thumb") ? 12px : 14px;
+                            background: (opt.kind == "thumb") ? root.card_idle_fill : (is_sel ? transparent : root.card_idle_fill);
+                            border-width: (opt.kind == "thumb" || is_sel) ? 0px : 1px;
                             border-color: root.card_idle_border;
 
                             TouchArea {
@@ -1460,6 +1486,101 @@ export component MainWindow inherits Window {
                                 mouse-cursor: pointer;
                                 clicked => {
                                     root.detail_option_clicked(o_idx);
+                                }
+                            }
+
+                            // 16:9 Wallpaper Image Gallery Tile ("thumb")
+                            if (opt.kind == "thumb"): Rectangle {
+                                width: 100%;
+                                height: 100%;
+                                border-radius: 12px;
+                                clip: true;
+
+                                if (opt.thumbnail.width > 0): Image {
+                                    width: 100%;
+                                    height: 100%;
+                                    source: opt.thumbnail;
+                                    image-fit: cover;
+                                }
+
+                                // Loading placeholder when thumbnail is still downloading
+                                if (opt.thumbnail.width == 0): Rectangle {
+                                    width: 100%;
+                                    height: 100%;
+                                    background: root.card_idle_fill;
+
+                                    GlassSpinner {
+                                        x: (parent.width - 22px) / 2;
+                                        y: (parent.height - 22px) / 2 - 8px;
+                                        width: 22px;
+                                        height: 22px;
+                                        dot_color: root.opt_dark ? rgba(255, 255, 255, 0.85) : root.accent_blue;
+                                    }
+
+                                    Text {
+                                        x: 8px;
+                                        y: (parent.height / 2) + 8px;
+                                        width: parent.width - 16px;
+                                        horizontal-alignment: center;
+                                        text: "Loading...";
+                                        font-size: 9.5px;
+                                        font-weight: 500;
+                                        color: root.text_muted;
+                                    }
+                                }
+
+                                // Subtle dark gradient rim at top-right only when badge shown
+                                if (opt.active): Rectangle {
+                                    x: parent.width - ((opt.value_text == "4k_loading") ? 62px : 32px);
+                                    y: 7px;
+                                    width: (opt.value_text == "4k_loading") ? 55px : 24px;
+                                    height: 24px;
+                                    border-radius: 12px;
+                                    background: (opt.value_text == "4k_loading") ?
+                                        rgba(12, 16, 24, 0.82) : root.accent_green;
+                                    border-width: 1px;
+                                    border-color: rgba(255, 255, 255, 0.50);
+
+                                    if (opt.value_text == "4k_loading"): GlassSpinner {
+                                        x: 6px;
+                                        y: 5px;
+                                        width: 14px;
+                                        height: 14px;
+                                        dot_color: #ffffff;
+                                    }
+
+                                    if (opt.value_text == "4k_loading"): Text {
+                                        x: 22px;
+                                        y: 0px;
+                                        width: 26px;
+                                        height: parent.height;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: center;
+                                        text: "4K";
+                                        font-size: 9.5px;
+                                        font-weight: 700;
+                                        color: #ffffff;
+                                    }
+
+                                    if (opt.value_text != "4k_loading"): Text {
+                                        width: 100%;
+                                        height: 100%;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: center;
+                                        text: "✓";
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                        color: #ffffff;
+                                    }
+                                }
+
+                                // Crisp Border Stroke on Top of Image
+                                Rectangle {
+                                    width: 100%;
+                                    height: 100%;
+                                    border-radius: 12px;
+                                    border-width: is_sel ? 2.25px : 1px;
+                                    border-color: is_sel ? root.card_focus_border : root.card_idle_border;
                                 }
                             }
 
@@ -1624,7 +1745,7 @@ export component MainWindow inherits Window {
                             }
 
                             // Compact Standard Rows ("nav" | "toggle" | "cycle" | "radio" | "action")
-                            if (opt.kind != "slider"): Rectangle {
+                            if (opt.kind != "slider" && opt.kind != "thumb"): Rectangle {
                                 width: 100%;
                                 height: 100%;
 
@@ -1736,27 +1857,46 @@ export component MainWindow inherits Window {
                                     }
                                 }
 
-                                // Trailing Action Pill for "action" rows
+                                // Trailing Action Pill for "action" rows (supports animated spinner)
                                 if (opt.kind == "action"): Rectangle {
-                                    x: parent.width - 88px;
+                                    property <bool> is_syncing: (opt.active && opt.value_text != "");
+                                    x: parent.width - (is_syncing ? 96px : 88px);
                                     y: (parent.height - 24px) / 2;
-                                    width: 76px;
+                                    width: is_syncing ? 84px : 76px;
                                     height: 24px;
                                     border-radius: 12px;
-                                    background: is_sel ? root.accent_blue : root.chip_idle_fill;
+                                    background: (is_sel || is_syncing) ? root.accent_blue : root.chip_idle_fill;
                                     border-width: 1px;
-                                    border-color: is_sel ? (root.opt_dark ? rgba(255, 255, 255, 0.45) : root.accent_blue) : root.chip_idle_border;
+                                    border-color: (is_sel || is_syncing) ? (root.opt_dark ? rgba(255, 255, 255, 0.45) : root.accent_blue) : root.chip_idle_border;
+
+                                    if (is_syncing): GlassSpinner {
+                                        x: 8px;
+                                        y: 5px;
+                                        width: 14px;
+                                        height: 14px;
+                                        dot_color: #ffffff;
+                                    }
 
                                     Text {
-                                        width: 100%;
-                                        height: 100%;
+                                        x: is_syncing ? 24px : 0px;
+                                        width: is_syncing ? (parent.width - 28px) : parent.width;
+                                        height: parent.height;
                                         vertical-alignment: center;
-                                        horizontal-alignment: center;
-                                        text: "Fetch ›";
+                                        horizontal-alignment: is_syncing ? left : center;
+                                        text: (opt.value_text != "") ? opt.value_text : "Fetch ›";
                                         font-size: 10px;
                                         font-weight: 600;
-                                        color: is_sel ? #ffffff : root.text_primary;
+                                        color: (is_sel || is_syncing) ? #ffffff : root.text_primary;
                                     }
+                                }
+
+                                // Trailing Loader Spinner on "nav" row when actively fetching
+                                if (opt.kind == "nav" && opt.value_text == "syncing"): GlassSpinner {
+                                    x: parent.width - 48px;
+                                    y: (parent.height - 16px) / 2;
+                                    width: 16px;
+                                    height: 16px;
+                                    dot_color: root.opt_dark ? #ffffff : root.accent_blue;
                                 }
 
                                 // Trailing Chevron for "nav" rows
@@ -2215,6 +2355,37 @@ export component MainWindow inherits Window {
                     font-size: 11.5px;
                     font-weight: 700;
                     color: root.text_primary;
+                }
+
+                if (root.is_fetching_wallpaper): Rectangle {
+                    x: parent.width - 110px;
+                    y: 8px;
+                    width: 96px;
+                    height: 22px;
+                    border-radius: 11px;
+                    background: root.opt_dark ? rgba(10, 132, 255, 0.24) : rgba(10, 132, 255, 0.14);
+                    border-width: 1px;
+                    border-color: rgba(10, 132, 255, 0.55);
+
+                    GlassSpinner {
+                        x: 7px;
+                        y: 4px;
+                        width: 14px;
+                        height: 14px;
+                        dot_color: root.opt_dark ? #ffffff : root.accent_blue;
+                    }
+
+                    Text {
+                        x: 24px;
+                        y: 0px;
+                        width: 66px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        text: "Loading...";
+                        font-size: 9.5px;
+                        font-weight: 600;
+                        color: root.opt_dark ? #ffffff : #0055CC;
+                    }
                 }
 
                 // Col 1: Wallpaper & Timer

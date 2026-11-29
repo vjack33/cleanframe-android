@@ -31,6 +31,7 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
         android:hardwareAccelerated="true"
+        android:largeHeap="true"
         android:hasCode="true">
 
         <activity

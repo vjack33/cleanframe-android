@@ -45,12 +45,26 @@ public class WallpaperAssets {
             BitmapFactory.decodeFile(path, bounds);
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
 
+            byte[] pkt = decodeFileAtSize(path, bounds, targetW, targetH);
+            if (pkt == null && (targetW > 1920 || targetH > 1080)) {
+                pkt = decodeFileAtSize(path, bounds, 1920, 1080);
+            }
+            return pkt;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static byte[] decodeFileAtSize(String path, BitmapFactory.Options bounds, int targetW, int targetH) {
+        Bitmap bmp = null;
+        try {
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
             opts.inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, targetW, targetH);
-            Bitmap bmp = BitmapFactory.decodeFile(path, opts);
+            bmp = BitmapFactory.decodeFile(path, opts);
             return bitmapToRgbaPacket(bmp, targetW, targetH);
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
+            try { if (bmp != null && !bmp.isRecycled()) bmp.recycle(); } catch (Throwable ignored2) {}
             return null;
         }
     }
@@ -137,8 +151,8 @@ public class WallpaperAssets {
             argb.copyPixelsToBuffer(bb);
             argb.recycle();
             return out;
-        } catch (Exception ignored) {
-            try { bmp.recycle(); } catch (Exception ignored2) {}
+        } catch (Throwable ignored) {
+            try { if (bmp != null && !bmp.isRecycled()) bmp.recycle(); } catch (Throwable ignored2) {}
             return null;
         }
     }
