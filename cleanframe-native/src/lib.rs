@@ -173,6 +173,8 @@ pub struct AppState {
     pub cached_live_ts: std::cell::RefCell<String>,
     pub cached_settings_sig: std::cell::RefCell<String>,
     pub cached_detail_sig: std::cell::RefCell<String>,
+    pub cached_detail_layout: std::cell::RefCell<Option<(&'static str, usize)>>,
+    pub detail_scroll_y: std::cell::Cell<f32>,
     pub base_blur_cache: std::cell::RefCell<std::collections::HashMap<(usize, usize), (Vec<u8>, slint::Image)>>,
     pub dock_frost_cache: std::cell::RefCell<Option<(usize, usize, u32, slint::Image, slint::Image)>>,
     pub focus_lens_cache: std::cell::RefCell<Option<(slint::Image, slint::Image, slint::Image)>>,
@@ -1605,6 +1607,39 @@ fn update_dock_and_all_apps(win: &MainWindow, s: &mut AppState) {
     }
 }
 
+fn detail_row(id: &str, kind: &str, title: &str, desc: &str, value_text: &str, active: bool) -> DetailOption {
+    DetailOption {
+        id: id.into(),
+        kind: kind.into(),
+        title: title.into(),
+        desc: desc.into(),
+        value_text: value_text.into(),
+        active,
+        segments: Default::default(),
+        selected_seg: 0,
+        y_pos: 0.0,
+        row_h: 48.0,
+    }
+}
+
+fn detail_slider(id: &str, title: &str, value_text: &str, active: bool, segs: &[&str], selected_seg: usize) -> DetailOption {
+    let seg_model: Rc<VecModel<slint::SharedString>> = Rc::new(VecModel::from(
+        segs.iter().map(|&s| slint::SharedString::from(s)).collect::<Vec<_>>(),
+    ));
+    DetailOption {
+        id: id.into(),
+        kind: "slider".into(),
+        title: title.into(),
+        desc: "".into(),
+        value_text: value_text.into(),
+        active,
+        segments: seg_model.into(),
+        selected_seg: selected_seg as i32,
+        y_pos: 0.0,
+        row_h: 78.0,
+    }
+}
+
 fn rebuild_all_app_actions(win: &MainWindow, s: &mut AppState) {
     let list = Rc::new(VecModel::default());
     if s.selected_all_app < 0 {
@@ -1620,94 +1655,26 @@ fn rebuild_all_app_actions(win: &MainWindow, s: &mut AppState) {
     let is_virtual_settings = pkg == "android.settings.SETTINGS" || pkg == "settings";
 
     if item.is_hidden {
-        list.push(DetailOption {
-            id: "toggle_hide".into(),
-            kind: "nav".into(),
-            title: "Restore to Launcher".into(),
-            desc: "".into(),
-            value_text: "".into(),
-            active: false,
-        });
-        list.push(DetailOption {
-            id: "launch".into(),
-            kind: "nav".into(),
-            title: "Launch Application".into(),
-            desc: "".into(),
-            value_text: "".into(),
-            active: false,
-        });
-        list.push(DetailOption {
-            id: "app_info".into(),
-            kind: "nav".into(),
-            title: "App Info & Storage".into(),
-            desc: "".into(),
-            value_text: "".into(),
-            active: false,
-        });
+        list.push(detail_row("toggle_hide", "nav", "Restore to Launcher", "", "", false));
+        list.push(detail_row("launch", "nav", "Launch Application", "", "", false));
+        list.push(detail_row("app_info", "nav", "App Info & Storage", "", "", false));
         if !is_virtual_settings {
-            list.push(DetailOption {
-                id: "uninstall".into(),
-                kind: "nav".into(),
-                title: "Uninstall Application".into(),
-                desc: "".into(),
-                value_text: "".into(),
-                active: false,
-            });
+            list.push(detail_row("uninstall", "nav", "Uninstall Application", "", "", false));
         }
     } else {
-        list.push(DetailOption {
-            id: "launch".into(),
-            kind: "nav".into(),
-            title: "Launch Application".into(),
-            desc: "".into(),
-            value_text: "".into(),
-            active: false,
-        });
-        list.push(DetailOption {
-            id: "toggle_dock".into(),
-            kind: "nav".into(),
-            title: if item.in_dock { "Remove from Home Dock" } else { "Add to Home Dock" }.into(),
-            desc: "".into(),
-            value_text: "".into(),
-            active: item.in_dock,
-        });
+        list.push(detail_row("launch", "nav", "Launch Application", "", "", false));
+        let dock_title = if item.in_dock { "Remove from Home Dock" } else { "Add to Home Dock" };
+        list.push(detail_row("toggle_dock", "nav", dock_title, "", "", item.in_dock));
         if item.in_dock && s.dock_pkgs.len() > 1 {
             if let Some(pos) = s.dock_pkgs.iter().position(|p| p == &pkg) {
-                list.push(DetailOption {
-                    id: "dock_order".into(),
-                    kind: "cycle".into(),
-                    title: "Home Dock Order".into(),
-                    desc: "".into(),
-                    value_text: format!("{} of {}", pos + 1, s.dock_pkgs.len()).into(),
-                    active: true,
-                });
+                let order_val = format!("{} of {}", pos + 1, s.dock_pkgs.len());
+                list.push(detail_row("dock_order", "cycle", "Home Dock Order", "", &order_val, true));
             }
         }
-        list.push(DetailOption {
-            id: "toggle_hide".into(),
-            kind: "nav".into(),
-            title: "Hide from Launcher".into(),
-            desc: "".into(),
-            value_text: "".into(),
-            active: false,
-        });
-        list.push(DetailOption {
-            id: "app_info".into(),
-            kind: "nav".into(),
-            title: "App Info & Storage".into(),
-            desc: "".into(),
-            value_text: "".into(),
-            active: false,
-        });
+        list.push(detail_row("toggle_hide", "nav", "Hide from Launcher", "", "", false));
+        list.push(detail_row("app_info", "nav", "App Info & Storage", "", "", false));
         if !is_virtual_settings {
-            list.push(DetailOption {
-                id: "uninstall".into(),
-                kind: "nav".into(),
-                title: "Uninstall Application".into(),
-                desc: "".into(),
-                value_text: "".into(),
-                active: false,
-            });
+            list.push(detail_row("uninstall", "nav", "Uninstall Application", "", "", false));
         }
     }
 
@@ -2339,6 +2306,8 @@ fn android_main(app: slint::android::AndroidApp) {
         cached_live_ts: std::cell::RefCell::new(String::new()),
         cached_settings_sig: std::cell::RefCell::new(String::new()),
         cached_detail_sig: std::cell::RefCell::new(String::new()),
+        cached_detail_layout: std::cell::RefCell::new(None),
+        detail_scroll_y: std::cell::Cell::new(0.0),
         base_blur_cache: std::cell::RefCell::new(std::collections::HashMap::new()),
         dock_frost_cache: std::cell::RefCell::new(None),
         focus_lens_cache: std::cell::RefCell::new(None),
@@ -2709,7 +2678,13 @@ fn android_main(app: slint::android::AndroidApp) {
                 }
             } else if s.settings_open {
                 if s.settings_detail {
-                    handle_settings_back(&mut s);
+                    let handled = window_weak
+                        .upgrade()
+                        .map(|w| adjust_detail_setting(&w, &mut s, &app_ref, DetailAdjust::Left))
+                        .unwrap_or(false);
+                    if !handled {
+                        handle_settings_back(&mut s);
+                    }
                 } else {
                     s.settings_open = false;
                 }
@@ -2776,113 +2751,8 @@ fn android_main(app: slint::android::AndroidApp) {
                 }
             } else if s.settings_open {
                 if s.settings_detail {
-                    if s.current_group == "dock_nav" {
-                        match s.selected_detail_option {
-                            0 => {
-                                s.focus_style = match s.focus_style {
-                                    "Glass Plate" => "Round",
-                                    "Round" => "Minimal Type",
-                                    _ => "Glass Plate",
-                                };
-                            }
-                            1 => {
-                                s.layout_mode = if s.layout_mode == "Dock" { "List" } else { "Dock" };
-                            }
-                            2 => {
-                                if s.installed_icon_packs.is_empty() {
-                                    s.installed_icon_packs = query_installed_icon_packs(&app_ref);
-                                }
-                                s.current_group = "icons";
-                                s.selected_detail_option = 0;
-                                s.detail_back_text = "‹ Dock & Navigation";
-                            }
-                            _ => {}
-                        }
-                    } else if s.current_group == "wallpaper_type" {
-                        match s.selected_detail_option {
-                            0 => {
-                                s.wallpaper_source = match s.wallpaper_source {
-                                    "Built-in" => "Bing Daily",
-                                    "Bing Daily" => "4K Categories",
-                                    "4K Categories" => "Unsplash",
-                                    _ => "Built-in",
-                                };
-                                if s.wallpaper_source != "Built-in" {
-                                    s.last_switch_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-                                    trigger_wallpaper_fetch(&app_ref, s.wallpaper_source, s.live_fetch_seq, s.wallpaper_category);
-                                }
-                            }
-                            1 => {
-                                s.wallpaper_category = match s.wallpaper_category {
-                                    "Nature & Mist" => "Architecture",
-                                    "Architecture" => "Space & Night",
-                                    "Space & Night" => "Ocean & Coast",
-                                    "Ocean & Coast" => "Mountains",
-                                    "Mountains" => "Minimalist",
-                                    _ => "Nature & Mist",
-                                };
-                                if s.wallpaper_source == "Built-in" || s.wallpaper_source == "Bing Daily" {
-                                    s.wallpaper_source = "4K Categories";
-                                }
-                                s.live_fetch_seq = s.live_fetch_seq.wrapping_add(1);
-                                s.last_switch_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-                                trigger_wallpaper_fetch(&app_ref, s.wallpaper_source, s.live_fetch_seq, s.wallpaper_category);
-                            }
-                            2 => {
-                                if s.wallpaper_source == "Built-in" {
-                                    s.wallpaper_source = "4K Categories";
-                                }
-                                s.live_fetch_seq = s.live_fetch_seq.wrapping_add(1);
-                                s.last_switch_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-                                trigger_wallpaper_fetch(&app_ref, s.wallpaper_source, s.live_fetch_seq, s.wallpaper_category);
-                            }
-                            3 => {
-                                s.auto_switch_secs = match s.auto_switch_secs {
-                                    0 => 300,
-                                    300 => 900,
-                                    900 => 1800,
-                                    1800 => 3600,
-                                    3600 => 21600,
-                                    21600 => 86400,
-                                    _ => 0,
-                                };
-                                s.last_switch_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-                            }
-                            4 => {
-                                s.current_group = "background";
-                                s.selected_detail_option = s.wallpaper_idx as i32;
-                                s.detail_back_text = "‹ Wallpaper, Icons & Typography";
-                            }
-                            5 => {
-                                if s.installed_icon_packs.is_empty() {
-                                    s.installed_icon_packs = query_installed_icon_packs(&app_ref);
-                                }
-                                s.current_group = "icons";
-                                s.selected_detail_option = 0;
-                                s.detail_back_text = "‹ Wallpaper, Icons & Typography";
-                            }
-                            _ => {
-                                s.typography = match s.typography {
-                                    "Geist" => "Newsreader",
-                                    "Newsreader" => "System Sans",
-                                    _ => "Geist",
-                                };
-                            }
-                        }
-                    } else if s.current_group == "system_inputs" {
-                        if s.selected_detail_option == 0 {
-                            s.current_group = "inputs";
-                            s.selected_detail_option = 0;
-                            s.detail_back_text = "‹ System & Inputs";
-                        } else if s.selected_detail_option == 1 {
-                            s.all_apps_open = true;
-                            s.selected_all_app = 0;
-                            s.settings_open = false;
-                        } else {
-                            s.current_group = "samsung";
-                            s.selected_detail_option = 0;
-                            s.detail_back_text = "‹ System & Inputs";
-                        }
+                    if let Some(w) = window_weak.upgrade() {
+                        adjust_detail_setting(&w, &mut s, &app_ref, DetailAdjust::Right);
                     }
                 } else {
                     open_settings_detail(&mut s);
@@ -3326,8 +3196,25 @@ fn android_main(app: slint::android::AndroidApp) {
             let mut s = state_clone.borrow_mut();
             s.selected_detail_option = opt_idx;
             if let Some(w) = window_weak.upgrade() {
-                handle_detail_ok(&w, &mut s, &app_ref);
+                adjust_detail_setting(&w, &mut s, &app_ref, DetailAdjust::Activate);
                 sync_ui(&w, &s);
+            }
+        });
+    }
+
+    // 9b. Detail Slider Segment Clicked (Direct Jump)
+    {
+        let window_weak = main_window.as_weak();
+        let state_clone = state.clone();
+        let app_ref = app_handle.clone();
+        main_window.on_detail_segment_clicked(move |opt_idx, seg_idx| {
+            let mut s = state_clone.borrow_mut();
+            s.selected_detail_option = opt_idx;
+            if seg_idx >= 0 {
+                if let Some(w) = window_weak.upgrade() {
+                    adjust_detail_setting(&w, &mut s, &app_ref, DetailAdjust::SetSegment(seg_idx as usize));
+                    sync_ui(&w, &s);
+                }
             }
         });
     }
@@ -3426,34 +3313,96 @@ fn get_detail_options_len(s: &AppState) -> usize {
     }
 }
 
-fn handle_detail_ok(win: &MainWindow, s: &mut AppState, app: &slint::android::AndroidApp) {
-    match s.current_group {
-        "dock_nav" => {
-            match s.selected_detail_option {
-                0 => {
-                    s.focus_style = match s.focus_style {
-                        "Glass Plate" => "Round",
-                        "Round" => "Minimal Type",
-                        _ => "Glass Plate",
-                    };
-                }
-                1 => {
-                    s.layout_mode = if s.layout_mode == "Dock" { "List" } else { "Dock" };
-                }
-                2 => {
-                    if s.installed_icon_packs.is_empty() {
-                        s.installed_icon_packs = query_installed_icon_packs(app);
-                    }
-                    s.current_group = "icons";
-                    s.selected_detail_option = 0;
-                    s.detail_back_text = "‹ Dock & Navigation";
-                }
-                _ => {}
-            }
+const FOCUS_STYLES: [&str; 3] = ["Glass Plate", "Round", "Minimal Type"];
+const LAYOUT_MODES: [&str; 2] = ["Dock", "List"];
+const TYPOGRAPHY_FONTS: [&str; 3] = ["Geist", "Newsreader", "System Sans"];
+const WP_FEEDS: [&str; 4] = ["Built-in", "Bing Daily", "4K Categories", "Unsplash"];
+const WP_CATEGORIES: [(&str, &str); 6] = [
+    ("Nature & Mist", "Nature"),
+    ("Architecture", "City"),
+    ("Space & Night", "Space"),
+    ("Ocean & Coast", "Ocean"),
+    ("Mountains", "Peaks"),
+    ("Minimalist", "Minimal"),
+];
+const WP_TIMERS: [(u64, &str, &str); 7] = [
+    (0, "Off", "Off"),
+    (300, "5m", "Every 5 min"),
+    (900, "15m", "Every 15 min"),
+    (1800, "30m", "Every 30 min"),
+    (3600, "1h", "Every 1 hr"),
+    (21600, "6h", "Every 6 hr"),
+    (86400, "24h", "Every 24 hr"),
+];
+
+#[derive(Clone, Copy)]
+enum DetailAdjust {
+    Left,
+    Right,
+    Activate,
+    SetSegment(usize),
+}
+
+fn slider_index(cur: usize, len: usize, mode: DetailAdjust) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    match mode {
+        DetailAdjust::Left => cur.saturating_sub(1),
+        DetailAdjust::Right => (cur + 1).min(len - 1),
+        DetailAdjust::Activate => (cur + 1) % len,
+        DetailAdjust::SetSegment(i) => i.min(len - 1),
+    }
+}
+
+fn adjust_detail_setting(
+    win: &MainWindow,
+    s: &mut AppState,
+    app: &slint::android::AndroidApp,
+    mode: DetailAdjust,
+) -> bool {
+    if s.selected_detail_option < 0 {
+        if matches!(mode, DetailAdjust::Left) {
+            return false;
         }
-        "icons" => {
+        if matches!(mode, DetailAdjust::Activate) {
+            handle_settings_back(s);
+        }
+        return true;
+    }
+
+    match (s.current_group, s.selected_detail_option) {
+        ("dock_nav", 0) => {
+            let cur = FOCUS_STYLES.iter().position(|&x| x == s.focus_style).unwrap_or(0);
+            s.focus_style = FOCUS_STYLES[slider_index(cur, FOCUS_STYLES.len(), mode)];
+            true
+        }
+        ("dock_nav", 1) => {
+            let cur = LAYOUT_MODES.iter().position(|&x| x == s.layout_mode).unwrap_or(0);
+            s.layout_mode = LAYOUT_MODES[slider_index(cur, LAYOUT_MODES.len(), mode)];
+            true
+        }
+        ("dock_nav", 2) => {
+            if matches!(mode, DetailAdjust::Left) {
+                return false;
+            }
+            if s.installed_icon_packs.is_empty() {
+                s.installed_icon_packs = query_installed_icon_packs(app);
+            }
+            s.current_group = "icons";
+            s.selected_detail_option = 0;
+            s.detail_back_text = "‹ Dock & Navigation";
+            true
+        }
+        ("icons", opt) => {
+            if matches!(mode, DetailAdjust::Left) {
+                return false;
+            }
+            if matches!(mode, DetailAdjust::Right) {
+                return true;
+            }
             let total_installed = s.installed_icon_packs.len();
-            match s.selected_detail_option {
+            match opt {
                 0 => {
                     s.icon_pack = "CleanFrame default".to_string();
                     apply_icon_pack_to_models(win, s, app);
@@ -3466,8 +3415,8 @@ fn handle_detail_ok(win: &MainWindow, s: &mut AppState, app: &slint::android::An
                     s.icon_pack = "System Default".to_string();
                     apply_icon_pack_to_models(win, s, app);
                 }
-                opt if opt >= 3 && (opt as usize) < 3 + total_installed => {
-                    let idx = opt as usize - 3;
+                idx_opt if idx_opt >= 3 && (idx_opt as usize) < 3 + total_installed => {
+                    let idx = idx_opt as usize - 3;
                     s.icon_pack = s.installed_icon_packs[idx].1.clone();
                     apply_icon_pack_to_models(win, s, app);
                 }
@@ -3475,93 +3424,125 @@ fn handle_detail_ok(win: &MainWindow, s: &mut AppState, app: &slint::android::An
                     launch_store_search(app, "icon pack");
                 }
             }
+            true
         }
-        "wallpaper_type" => {
-            match s.selected_detail_option {
-                0 => {
-                    s.wallpaper_source = match s.wallpaper_source {
-                        "Built-in" => "Bing Daily",
-                        "Bing Daily" => "4K Categories",
-                        "4K Categories" => "Unsplash",
-                        _ => "Built-in",
-                    };
-                    if s.wallpaper_source != "Built-in" {
-                        s.last_switch_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-                        trigger_wallpaper_fetch(app, s.wallpaper_source, s.live_fetch_seq, s.wallpaper_category);
-                    }
-                }
-                1 => {
-                    s.wallpaper_category = match s.wallpaper_category {
-                        "Nature & Mist" => "Architecture",
-                        "Architecture" => "Space & Night",
-                        "Space & Night" => "Ocean & Coast",
-                        "Ocean & Coast" => "Mountains",
-                        "Mountains" => "Minimalist",
-                        _ => "Nature & Mist",
-                    };
-                    if s.wallpaper_source == "Built-in" || s.wallpaper_source == "Bing Daily" {
-                        s.wallpaper_source = "4K Categories";
-                    }
-                    s.live_fetch_seq = s.live_fetch_seq.wrapping_add(1);
-                    s.last_switch_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+        ("wallpaper_type", 0) => {
+            let cur = WP_FEEDS.iter().position(|&x| x == s.wallpaper_source).unwrap_or(0);
+            let nxt = slider_index(cur, WP_FEEDS.len(), mode);
+            if nxt != cur {
+                s.wallpaper_source = WP_FEEDS[nxt];
+                if s.wallpaper_source != "Built-in" {
+                    s.last_switch_epoch = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs();
                     trigger_wallpaper_fetch(app, s.wallpaper_source, s.live_fetch_seq, s.wallpaper_category);
                 }
-                2 => {
-                    if s.wallpaper_source == "Built-in" {
-                        s.wallpaper_source = "4K Categories";
-                    }
-                    s.live_fetch_seq = s.live_fetch_seq.wrapping_add(1);
-                    s.last_switch_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-                    trigger_wallpaper_fetch(app, s.wallpaper_source, s.live_fetch_seq, s.wallpaper_category);
+            }
+            true
+        }
+        ("wallpaper_type", 1) => {
+            let cur = WP_CATEGORIES
+                .iter()
+                .position(|&(full, _)| full == s.wallpaper_category)
+                .unwrap_or(0);
+            let nxt = slider_index(cur, WP_CATEGORIES.len(), mode);
+            let should_fetch = nxt != cur || matches!(mode, DetailAdjust::Activate | DetailAdjust::SetSegment(_));
+            if should_fetch {
+                s.wallpaper_category = WP_CATEGORIES[nxt].0;
+                if s.wallpaper_source == "Built-in" || s.wallpaper_source == "Bing Daily" {
+                    s.wallpaper_source = "4K Categories";
                 }
-                3 => {
-                    s.auto_switch_secs = match s.auto_switch_secs {
-                        0 => 300,
-                        300 => 900,
-                        900 => 1800,
-                        1800 => 3600,
-                        3600 => 21600,
-                        21600 => 86400,
-                        _ => 0,
-                    };
-                    s.last_switch_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-                }
-                4 => {
-                    s.current_group = "background";
-                    s.selected_detail_option = s.wallpaper_idx as i32;
-                    s.detail_back_text = "‹ Wallpaper, Icons & Typography";
-                }
-                5 => {
-                    if s.installed_icon_packs.is_empty() {
-                        s.installed_icon_packs = query_installed_icon_packs(app);
-                    }
-                    s.current_group = "icons";
-                    s.selected_detail_option = 0;
-                    s.detail_back_text = "‹ Wallpaper, Icons & Typography";
-                }
-                _ => {
-                    s.typography = match s.typography {
-                        "Geist" => "Newsreader",
-                        "Newsreader" => "System Sans",
-                        _ => "Geist",
-                    };
+                s.live_fetch_seq = s.live_fetch_seq.wrapping_add(1);
+                s.last_switch_epoch = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs();
+                trigger_wallpaper_fetch(app, s.wallpaper_source, s.live_fetch_seq, s.wallpaper_category);
+            }
+            true
+        }
+        ("wallpaper_type", 2) => {
+            if matches!(mode, DetailAdjust::Left) {
+                return false;
+            }
+            if s.wallpaper_source == "Built-in" {
+                s.wallpaper_source = "4K Categories";
+            }
+            s.live_fetch_seq = s.live_fetch_seq.wrapping_add(1);
+            s.last_switch_epoch = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            trigger_wallpaper_fetch(app, s.wallpaper_source, s.live_fetch_seq, s.wallpaper_category);
+            true
+        }
+        ("wallpaper_type", 3) => {
+            let cur = WP_TIMERS
+                .iter()
+                .position(|&(secs, _, _)| secs == s.auto_switch_secs)
+                .unwrap_or(0);
+            let nxt = slider_index(cur, WP_TIMERS.len(), mode);
+            if nxt != cur {
+                s.auto_switch_secs = WP_TIMERS[nxt].0;
+                s.last_switch_epoch = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs();
+            }
+            true
+        }
+        ("wallpaper_type", 4) => {
+            if matches!(mode, DetailAdjust::Left) {
+                return false;
+            }
+            s.current_group = "background";
+            s.selected_detail_option = s.wallpaper_idx as i32;
+            s.detail_back_text = "‹ Wallpaper, Icons & Typography";
+            true
+        }
+        ("wallpaper_type", 5) => {
+            if matches!(mode, DetailAdjust::Left) {
+                return false;
+            }
+            if s.installed_icon_packs.is_empty() {
+                s.installed_icon_packs = query_installed_icon_packs(app);
+            }
+            s.current_group = "icons";
+            s.selected_detail_option = 0;
+            s.detail_back_text = "‹ Wallpaper, Icons & Typography";
+            true
+        }
+        ("wallpaper_type", 6) => {
+            let cur = TYPOGRAPHY_FONTS.iter().position(|&x| x == s.typography).unwrap_or(0);
+            s.typography = TYPOGRAPHY_FONTS[slider_index(cur, TYPOGRAPHY_FONTS.len(), mode)];
+            true
+        }
+        ("visual_effects", idx) => {
+            let target = match idx {
+                0 => Some(&mut s.dark_mode),
+                1 => Some(&mut s.increase_contrast),
+                2 => Some(&mut s.reduce_motion),
+                _ => None,
+            };
+            if let Some(flag) = target {
+                match mode {
+                    DetailAdjust::Left => *flag = false,
+                    DetailAdjust::Right => *flag = true,
+                    DetailAdjust::Activate | DetailAdjust::SetSegment(_) => *flag = !*flag,
                 }
             }
+            true
         }
-        "visual_effects" => {
-            match s.selected_detail_option {
-                0 => s.dark_mode = !s.dark_mode,
-                1 => s.increase_contrast = !s.increase_contrast,
-                2 => s.reduce_motion = !s.reduce_motion,
-                _ => {}
+        ("system_inputs", idx) => {
+            if matches!(mode, DetailAdjust::Left) {
+                return false;
             }
-        }
-        "system_inputs" => {
-            if s.selected_detail_option == 0 {
+            if idx == 0 {
                 s.current_group = "inputs";
                 s.selected_detail_option = 0;
                 s.detail_back_text = "‹ System & Inputs";
-            } else if s.selected_detail_option == 1 {
+            } else if idx == 1 {
                 s.all_apps_open = true;
                 s.selected_all_app = 0;
                 s.settings_open = false;
@@ -3570,30 +3551,49 @@ fn handle_detail_ok(win: &MainWindow, s: &mut AppState, app: &slint::android::An
                 s.selected_detail_option = 0;
                 s.detail_back_text = "‹ System & Inputs";
             }
+            true
         }
-        "background" => {
-            if s.selected_detail_option >= 0 && (s.selected_detail_option as usize) < WALLPAPERS.len() {
+        ("background", opt) => {
+            if matches!(mode, DetailAdjust::Left) {
+                return false;
+            }
+            if !matches!(mode, DetailAdjust::Right) && opt >= 0 && (opt as usize) < WALLPAPERS.len() {
                 s.wallpaper_source = "Built-in";
-                s.wallpaper_idx = s.selected_detail_option as usize;
+                s.wallpaper_idx = opt as usize;
                 s.dock_frost_cache.borrow_mut().take();
                 save_art_wallpaper_for_dream(app, s.wallpaper_idx);
             }
+            true
         }
-        "inputs" => {
-            if s.selected_detail_option >= 0 && (s.selected_detail_option as usize) < HDMI_IDS.len() {
-                let id = HDMI_IDS[s.selected_detail_option as usize];
+        ("inputs", opt) => {
+            if matches!(mode, DetailAdjust::Left) {
+                return false;
+            }
+            if !matches!(mode, DetailAdjust::Right) && opt >= 0 && (opt as usize) < HDMI_IDS.len() {
+                let id = HDMI_IDS[opt as usize];
                 launch_tv_input(app, id);
             }
+            true
         }
-        "samsung" => {
-            if s.selected_detail_option == 0 {
-                launch_settings(app);
-            } else {
-                launch_home(app);
+        ("samsung", opt) => {
+            if matches!(mode, DetailAdjust::Left) {
+                return false;
             }
+            if !matches!(mode, DetailAdjust::Right) {
+                if opt == 0 {
+                    launch_settings(app);
+                } else {
+                    launch_home(app);
+                }
+            }
+            true
         }
-        _ => {}
+        _ => !matches!(mode, DetailAdjust::Left),
     }
+}
+
+fn handle_detail_ok(win: &MainWindow, s: &mut AppState, app: &slint::android::AndroidApp) {
+    let _ = adjust_detail_setting(win, s, app, DetailAdjust::Activate);
 }
 
 fn sync_ui(win: &MainWindow, s: &AppState) {
@@ -3789,7 +3789,7 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
 
     win.set_detail_back_text(s.detail_back_text.into());
 
-    // Rebuild Detail Submenu Options ONLY when group or values change (NOT on Up/Down highlight!)
+    // Rebuild or update Detail Submenu Options in-place when group or values change (NOT on Up/Down highlight!)
     if s.settings_open && s.settings_detail {
         let detail_sig = format!(
             "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
@@ -3800,293 +3800,166 @@ fn sync_ui(win: &MainWindow, s: &AppState) {
         );
         if *s.cached_detail_sig.borrow() != detail_sig {
             *s.cached_detail_sig.borrow_mut() = detail_sig;
+            let mut rows: Vec<DetailOption> = Vec::new();
             match s.current_group {
-            "dock_nav" => {
-                win.set_detail_title("Dock & Navigation".into());
-                win.set_detail_desc("Configure focus style, home layout, and app icon packs.".into());
-                let list = Rc::new(VecModel::default());
-                list.push(DetailOption {
-                    id: "focus_style".into(),
-                    kind: "cycle".into(),
-                    title: "Focus Style".into(),
-                    desc: "Choose highlight indicator around focused apps".into(),
-                    value_text: s.focus_style.into(),
-                    active: true,
-                });
-                list.push(DetailOption {
-                    id: "layout".into(),
-                    kind: "cycle".into(),
-                    title: "Home Layout".into(),
-                    desc: "Horizontal tvOS Dock or vertical List view".into(),
-                    value_text: s.layout_mode.into(),
-                    active: s.layout_mode == "Dock",
-                });
-                list.push(DetailOption {
-                    id: "nav_icons".into(),
-                    kind: "nav".into(),
-                    title: "Icon Pack".into(),
-                    desc: format!("Current: {}", s.icon_pack).into(),
-                    value_text: "".into(),
-                    active: true,
-                });
-                win.set_detail_options(list.into());
-            }
-            "icons" => {
-                win.set_detail_title("Icon Pack".into());
-                win.set_detail_desc("Select app icon style or an installed theme pack.".into());
-                let list = Rc::new(VecModel::default());
-                list.push(DetailOption {
-                    id: "pack_default".into(),
-                    kind: "radio".into(),
-                    title: "CleanFrame default".into(),
-                    desc: "Minimal white monochrome vectors on glass tiles".into(),
-                    value_text: "".into(),
-                    active: s.icon_pack == "CleanFrame default",
-                });
-                list.push(DetailOption {
-                    id: "pack_color".into(),
-                    kind: "radio".into(),
-                    title: "Full Color".into(),
-                    desc: "Vibrant brand-colored vector icons".into(),
-                    value_text: "".into(),
-                    active: s.icon_pack == "Full Color",
-                });
-                list.push(DetailOption {
-                    id: "pack_system".into(),
-                    kind: "radio".into(),
-                    title: "System Default".into(),
-                    desc: "Original app icons from Android TV".into(),
-                    value_text: "".into(),
-                    active: s.icon_pack == "System Default",
-                });
-                for (pkg, name) in &s.installed_icon_packs {
-                    list.push(DetailOption {
-                        id: format!("ext_{}", pkg).into(),
-                        kind: "radio".into(),
-                        title: name.clone().into(),
-                        desc: format!("Theme pack · {}", pkg).into(),
-                        value_text: "".into(),
-                        active: s.icon_pack == *name || s.icon_pack == *pkg,
-                    });
+                "dock_nav" => {
+                    win.set_detail_title("Dock & Navigation".into());
+                    win.set_detail_desc("Configure focus style, home layout, and app icon packs.".into());
+                    let focus_seg = FOCUS_STYLES.iter().position(|&x| x == s.focus_style).unwrap_or(0);
+                    let layout_seg = LAYOUT_MODES.iter().position(|&x| x == s.layout_mode).unwrap_or(0);
+                    rows.push(detail_slider("focus_style", "Focus Style", s.focus_style, true, &FOCUS_STYLES, focus_seg));
+                    rows.push(detail_slider("layout", "Home Layout", s.layout_mode, s.layout_mode == "Dock", &LAYOUT_MODES, layout_seg));
+                    rows.push(detail_row("nav_icons", "nav", "Icon Pack", &format!("Current: {}", s.icon_pack), "", true));
                 }
-                list.push(DetailOption {
-                    id: "nav_store_icons".into(),
-                    kind: "nav".into(),
-                    title: "Browse Icon Packs on Store".into(),
-                    desc: "Download new icon packs from Play / Aurora Store".into(),
-                    value_text: "".into(),
-                    active: false,
-                });
-                win.set_detail_options(list.into());
-            }
-            "wallpaper_type" => {
-                win.set_detail_title("Wallpaper, Icons & Typography".into());
-                win.set_detail_desc("Manage 4K feeds, categories, auto-switch timer, icons, and fonts.".into());
-                let list = Rc::new(VecModel::default());
-                list.push(DetailOption {
-                    id: "wp_feed".into(),
-                    kind: "cycle".into(),
-                    title: "Wallpaper Feed".into(),
-                    desc: "Built-in 4K · Bing Daily · 4K Categories · Unsplash".into(),
-                    value_text: s.wallpaper_source.into(),
-                    active: s.wallpaper_source != "Built-in",
-                });
-                list.push(DetailOption {
-                    id: "wp_cat".into(),
-                    kind: "cycle".into(),
-                    title: "Wallpaper Category".into(),
-                    desc: "Filter 4K Categories & Unsplash downloads by theme".into(),
-                    value_text: s.wallpaper_category.into(),
-                    active: s.wallpaper_source == "4K Categories" || s.wallpaper_source == "Unsplash",
-                });
-                let fetch_desc = if !s.live_title.is_empty() && s.wallpaper_source != "Built-in" {
-                    format!("Active: {}", s.live_title)
-                } else {
-                    "Download a fresh 4K UHD wallpaper now".to_string()
-                };
-                list.push(DetailOption {
-                    id: "wp_fetch".into(),
-                    kind: "action".into(),
-                    title: "Fetch New Wallpaper Now".into(),
-                    desc: fetch_desc.into(),
-                    value_text: "".into(),
-                    active: false,
-                });
-                list.push(DetailOption {
-                    id: "wp_timer".into(),
-                    kind: "cycle".into(),
-                    title: "Switch Wallpaper After".into(),
-                    desc: "Automatically rotate wallpaper on a timer".into(),
-                    value_text: interval_label.into(),
-                    active: s.auto_switch_secs > 0,
-                });
-                list.push(DetailOption {
-                    id: "nav_bg".into(),
-                    kind: "nav".into(),
-                    title: "Built-in 4K Landscapes".into(),
-                    desc: format!("Current: {} (15 4K photos)", wp_name).into(),
-                    value_text: "".into(),
-                    active: s.wallpaper_source == "Built-in",
-                });
-                list.push(DetailOption {
-                    id: "nav_icons".into(),
-                    kind: "nav".into(),
-                    title: "Icon Pack".into(),
-                    desc: format!("Current: {}", s.icon_pack).into(),
-                    value_text: "".into(),
-                    active: true,
-                });
-                list.push(DetailOption {
-                    id: "nav_font".into(),
-                    kind: "cycle".into(),
-                    title: "Typography".into(),
-                    desc: "Geist · Newsreader · System Sans across CleanFrame".into(),
-                    value_text: s.typography.into(),
-                    active: false,
-                });
-                win.set_detail_options(list.into());
-            }
-            "visual_effects" => {
-                win.set_detail_title("Accessibility & Display".into());
-                win.set_detail_desc("Adjust surface tone, focus contrast, and transition motion.".into());
-                let list = Rc::new(VecModel::default());
-                list.push(DetailOption {
-                    id: "dark".into(),
-                    kind: "toggle".into(),
-                    title: "Dark Mode".into(),
-                    desc: "Obsidian dark panels; toggle off for frosted light sheets".into(),
-                    value_text: "".into(),
-                    active: s.dark_mode,
-                });
-                list.push(DetailOption {
-                    id: "contrast".into(),
-                    kind: "toggle".into(),
-                    title: "Increase Contrast".into(),
-                    desc: "Stronger border luminance on panels and focus rings".into(),
-                    value_text: "".into(),
-                    active: s.increase_contrast,
-                });
-                list.push(DetailOption {
-                    id: "motion".into(),
-                    kind: "toggle".into(),
-                    title: "Reduce Motion".into(),
-                    desc: "Disable focus slide transitions for instant snaps".into(),
-                    value_text: "".into(),
-                    active: s.reduce_motion,
-                });
-                win.set_detail_options(list.into());
-            }
-            "system_inputs" => {
-                win.set_detail_title("System & Inputs".into());
-                win.set_detail_desc("Switch HDMI sources, manage apps, or open Android TV Settings.".into());
-                let list = Rc::new(VecModel::default());
-                list.push(DetailOption {
-                    id: "nav_inputs".into(),
-                    kind: "nav".into(),
-                    title: "TV Inputs & HDMI".into(),
-                    desc: "Switch between HDMI 1, HDMI 2, HDMI 3, and AV".into(),
-                    value_text: "".into(),
-                    active: true,
-                });
-                list.push(DetailOption {
-                    id: "nav_apps".into(),
-                    kind: "nav".into(),
-                    title: "Installed Applications".into(),
-                    desc: "Open All Applications grid & pin Dock apps".into(),
-                    value_text: "".into(),
-                    active: false,
-                });
-                list.push(DetailOption {
-                    id: "nav_tv".into(),
-                    kind: "nav".into(),
-                    title: "Android TV & System Settings".into(),
-                    desc: "Display, sound, network, and default launcher".into(),
-                    value_text: "".into(),
-                    active: false,
-                });
-                win.set_detail_options(list.into());
-            }
-            "background" => {
-                win.set_detail_title("Built-in 4K Landscapes".into());
-                win.set_detail_desc("15 curated native 3840×2160 photographs.".into());
-                let list = Rc::new(VecModel::default());
-                for (idx, w) in WALLPAPERS.iter().enumerate() {
-                    list.push(DetailOption {
-                        id: w.id.into(),
-                        kind: "radio".into(),
-                        title: w.name.into(),
-                        desc: format!("{} · {}", w.desc, w.credit).into(),
-                        value_text: "".into(),
-                        active: s.wallpaper_source == "Built-in" && s.wallpaper_idx == idx,
-                    });
+                "icons" => {
+                    win.set_detail_title("Icon Pack".into());
+                    win.set_detail_desc("Select app icon style or an installed theme pack.".into());
+                    rows.push(detail_row("pack_default", "radio", "CleanFrame default", "Minimal white monochrome vectors on glass tiles", "", s.icon_pack == "CleanFrame default"));
+                    rows.push(detail_row("pack_color", "radio", "Full Color", "Vibrant brand-colored vector icons", "", s.icon_pack == "Full Color"));
+                    rows.push(detail_row("pack_system", "radio", "System Default", "Original app icons from Android TV", "", s.icon_pack == "System Default"));
+                    for (pkg, name) in &s.installed_icon_packs {
+                        rows.push(detail_row(
+                            &format!("ext_{}", pkg),
+                            "radio",
+                            name,
+                            &format!("Theme pack · {}", pkg),
+                            "",
+                            s.icon_pack == *name || s.icon_pack == *pkg,
+                        ));
+                    }
+                    rows.push(detail_row("nav_store_icons", "nav", "Browse Icon Packs on Store", "Download new icon packs from Play / Aurora Store", "", false));
                 }
+                "wallpaper_type" => {
+                    win.set_detail_title("Wallpaper, Icons & Typography".into());
+                    win.set_detail_desc("Manage 4K feeds, categories, auto-switch timer, icons, and fonts.".into());
+                    let feed_seg = WP_FEEDS.iter().position(|&x| x == s.wallpaper_source).unwrap_or(0);
+                    let cat_seg = WP_CATEGORIES.iter().position(|&(full, _)| full == s.wallpaper_category).unwrap_or(0);
+                    let cat_shorts: [&str; 6] = [
+                        WP_CATEGORIES[0].1, WP_CATEGORIES[1].1, WP_CATEGORIES[2].1,
+                        WP_CATEGORIES[3].1, WP_CATEGORIES[4].1, WP_CATEGORIES[5].1,
+                    ];
+                    let timer_seg = WP_TIMERS.iter().position(|&(secs, _, _)| secs == s.auto_switch_secs).unwrap_or(0);
+                    let timer_shorts: [&str; 7] = [
+                        WP_TIMERS[0].1, WP_TIMERS[1].1, WP_TIMERS[2].1, WP_TIMERS[3].1,
+                        WP_TIMERS[4].1, WP_TIMERS[5].1, WP_TIMERS[6].1,
+                    ];
+                    let font_seg = TYPOGRAPHY_FONTS.iter().position(|&x| x == s.typography).unwrap_or(0);
+                    let fetch_desc = if !s.live_title.is_empty() && s.wallpaper_source != "Built-in" {
+                        format!("Active: {}", s.live_title)
+                    } else {
+                        "Download a fresh 4K UHD wallpaper now".to_string()
+                    };
+                    rows.push(detail_slider("wp_feed", "Wallpaper Feed", s.wallpaper_source, s.wallpaper_source != "Built-in", &WP_FEEDS, feed_seg));
+                    rows.push(detail_slider(
+                        "wp_cat",
+                        "Wallpaper Category",
+                        s.wallpaper_category,
+                        s.wallpaper_source == "4K Categories" || s.wallpaper_source == "Unsplash",
+                        &cat_shorts,
+                        cat_seg,
+                    ));
+                    rows.push(detail_row("wp_fetch", "action", "Fetch New Wallpaper Now", &fetch_desc, "", false));
+                    rows.push(detail_slider("wp_timer", "Switch Wallpaper After", &interval_label, s.auto_switch_secs > 0, &timer_shorts, timer_seg));
+                    rows.push(detail_row("nav_bg", "nav", "Built-in 4K Landscapes", &format!("Current: {} (15 4K photos)", wp_name), "", s.wallpaper_source == "Built-in"));
+                    rows.push(detail_row("nav_icons", "nav", "Icon Pack", &format!("Current: {}", s.icon_pack), "", true));
+                    rows.push(detail_slider("nav_font", "Typography", s.typography, false, &TYPOGRAPHY_FONTS, font_seg));
+                }
+                "visual_effects" => {
+                    win.set_detail_title("Accessibility & Display".into());
+                    win.set_detail_desc("Adjust surface tone, focus contrast, and transition motion.".into());
+                    rows.push(detail_row("dark", "toggle", "Dark Mode", "Obsidian dark panels; toggle off for frosted light sheets", "", s.dark_mode));
+                    rows.push(detail_row("contrast", "toggle", "Increase Contrast", "Stronger border luminance on panels and focus rings", "", s.increase_contrast));
+                    rows.push(detail_row("motion", "toggle", "Reduce Motion", "Disable focus slide transitions for instant snaps", "", s.reduce_motion));
+                }
+                "system_inputs" => {
+                    win.set_detail_title("System & Inputs".into());
+                    win.set_detail_desc("Switch HDMI sources, manage apps, or open Android TV Settings.".into());
+                    rows.push(detail_row("nav_inputs", "nav", "TV Inputs & HDMI", "Switch between HDMI 1, HDMI 2, HDMI 3, and AV", "", true));
+                    rows.push(detail_row("nav_apps", "nav", "Installed Applications", "Open All Applications grid & pin Dock apps", "", false));
+                    rows.push(detail_row("nav_tv", "nav", "Android TV & System Settings", "Display, sound, network, and default launcher", "", false));
+                }
+                "background" => {
+                    win.set_detail_title("Built-in 4K Landscapes".into());
+                    win.set_detail_desc("15 curated native 3840×2160 photographs.".into());
+                    for (idx, w) in WALLPAPERS.iter().enumerate() {
+                        rows.push(detail_row(w.id, "radio", w.name, &format!("{} · {}", w.desc, w.credit), "", s.wallpaper_source == "Built-in" && s.wallpaper_idx == idx));
+                    }
+                }
+                "inputs" => {
+                    win.set_detail_title("TV Inputs".into());
+                    win.set_detail_desc("Select a connected HDMI port to switch source.".into());
+                    rows.push(detail_row("hdmi1", "radio", "HDMI 1 · Mac", "Connected · 4K 60Hz CEC Source", "", s.selected_input == 0));
+                    rows.push(detail_row("hdmi2", "radio", "HDMI 2", "No signal · Passthrough port", "", s.selected_input == 1));
+                    rows.push(detail_row("hdmi3", "radio", "HDMI 3", "Connected · Passthrough port", "", s.selected_input == 2));
+                    rows.push(detail_row("av", "radio", "AV", "No signal · Composite input", "", s.selected_input == 3));
+                }
+                "samsung" => {
+                    win.set_detail_title("System & TV Launcher".into());
+                    win.set_detail_desc("Open external TV hardware preferences or system home.".into());
+                    rows.push(detail_row("tv_settings", "nav", "Android TV Settings", "Picture, sound, network, and device settings", "", false));
+                    rows.push(detail_row("tv_home", "nav", "Original TV Home", "Return to default system launcher", "", false));
+                }
+                _ => {
+                    win.set_detail_title("Settings".into());
+                    win.set_detail_desc("Configure launcher appearance and behavior.".into());
+                }
+            }
+
+            let mut y_acc: f32 = 0.0;
+            for r in &mut rows {
+                let h = if r.kind == "slider" { 78.0 } else { 48.0 };
+                r.y_pos = y_acc;
+                r.row_h = h;
+                y_acc += h + 6.0;
+            }
+
+            let layout_key = (s.current_group, s.installed_icon_packs.len());
+            let same_layout = *s.cached_detail_layout.borrow() == Some(layout_key)
+                && win.get_detail_options().row_count() == rows.len();
+            if same_layout {
+                let model = win.get_detail_options();
+                for (i, row) in rows.into_iter().enumerate() {
+                    model.set_row_data(i, row);
+                }
+            } else {
+                *s.cached_detail_layout.borrow_mut() = Some(layout_key);
+                s.detail_scroll_y.set(0.0);
+                let list: Rc<VecModel<DetailOption>> = Rc::new(VecModel::from(rows));
                 win.set_detail_options(list.into());
             }
-            "inputs" => {
-                win.set_detail_title("TV Inputs".into());
-                win.set_detail_desc("Select a connected HDMI port to switch source.".into());
-                let list = Rc::new(VecModel::default());
-                list.push(DetailOption {
-                    id: "hdmi1".into(),
-                    kind: "radio".into(),
-                    title: "HDMI 1 · Mac".into(),
-                    desc: "Connected · 4K 60Hz CEC Source".into(),
-                    value_text: "".into(),
-                    active: s.selected_input == 0,
-                });
-                list.push(DetailOption {
-                    id: "hdmi2".into(),
-                    kind: "radio".into(),
-                    title: "HDMI 2".into(),
-                    desc: "No signal · Passthrough port".into(),
-                    value_text: "".into(),
-                    active: s.selected_input == 1,
-                });
-                list.push(DetailOption {
-                    id: "hdmi3".into(),
-                    kind: "radio".into(),
-                    title: "HDMI 3".into(),
-                    desc: "Connected · Passthrough port".into(),
-                    value_text: "".into(),
-                    active: s.selected_input == 2,
-                });
-                list.push(DetailOption {
-                    id: "av".into(),
-                    kind: "radio".into(),
-                    title: "AV".into(),
-                    desc: "No signal · Composite input".into(),
-                    value_text: "".into(),
-                    active: s.selected_input == 3,
-                });
-                win.set_detail_options(list.into());
+        }
+
+        // Keep Focus Frame & Viewport Scroll synchronized smoothly for variable-height rows
+        let model = win.get_detail_options();
+        let count = model.row_count();
+        let content_h = if count > 0 {
+            model.row_data(count - 1).map(|r| r.y_pos + r.row_h).unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        win.set_detail_content_height(content_h);
+        if s.selected_detail_option >= 0 && (s.selected_detail_option as usize) < count {
+            if let Some(sel) = model.row_data(s.selected_detail_option as usize) {
+                win.set_detail_focus_y(sel.y_pos);
+                win.set_detail_focus_h(sel.row_h);
+                let max_scroll = (content_h - 318.0).max(0.0);
+                let mut scroll = s.detail_scroll_y.get().clamp(0.0, max_scroll);
+                let top = (sel.y_pos - 2.0).max(0.0);
+                let bot = sel.y_pos + sel.row_h + 2.0;
+                if top < scroll {
+                    scroll = top;
+                } else if bot > scroll + 320.0 {
+                    scroll = (bot - 320.0).min(max_scroll);
+                }
+                let scroll = scroll.clamp(0.0, max_scroll);
+                s.detail_scroll_y.set(scroll);
+                win.set_detail_scroll_y(scroll);
             }
-            "samsung" => {
-                win.set_detail_title("System & TV Launcher".into());
-                win.set_detail_desc("Open external TV hardware preferences or system home.".into());
-                let list = Rc::new(VecModel::default());
-                list.push(DetailOption {
-                    id: "tv_settings".into(),
-                    kind: "nav".into(),
-                    title: "Android TV Settings".into(),
-                    desc: "Picture, sound, network, and device settings".into(),
-                    value_text: "".into(),
-                    active: false,
-                });
-                list.push(DetailOption {
-                    id: "tv_home".into(),
-                    kind: "nav".into(),
-                    title: "Original TV Home".into(),
-                    desc: "Return to default system launcher".into(),
-                    value_text: "".into(),
-                    active: false,
-                });
-                win.set_detail_options(list.into());
-            }
-            _ => {
-                win.set_detail_title("Settings".into());
-                win.set_detail_desc("Configure launcher appearance and behavior.".into());
-            }
-            }
+        } else {
+            win.set_detail_focus_y(0.0);
+            win.set_detail_focus_h(48.0);
+            s.detail_scroll_y.set(0.0);
+            win.set_detail_scroll_y(0.0);
         }
     }
 
